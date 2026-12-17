@@ -12,6 +12,7 @@
     "index:policies": "tsx --env-file-if-exists=.env scripts/index-policies.ts",
     "preview:rule": "tsx --env-file-if-exists=.env scripts/preview-rule.ts",
     "metrics": "tsx --env-file-if-exists=.env scripts/metrics.ts",
+    "metrics:resolve": "tsx --env-file-if-exists=.env scripts/resolve.ts",
     "dev": "concurrently -k -n api,worker,web -c blue,magenta,green \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
     "dev:api": "tsx --env-file-if-exists=.env src/server/main.ts",
     "dev:worker": "tsx --env-file-if-exists=.env src/server/processing/worker.ts",

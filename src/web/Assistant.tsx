@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AssistantAnswer } from '../shared/types';
+import type { AssistantAnswer, FeedbackReason } from '../shared/types';
 import { api, errorText } from './api';
 import { refText } from './labels';
 
@@ -81,21 +81,40 @@ export function Assistant({ selectedId }: { selectedId?: string }) {
   );
 }
 
+const REASONS: [FeedbackReason, string][] = [
+  ['wrong', 'התשובה שגויה'],
+  ['unclear', 'לא ברורה'],
+  ['off_topic', 'לא מה ששאלתי'],
+];
+
 function Feedback({ questionId }: { questionId: string }) {
-  const [state, setState] = useState<'ask' | 'sending' | 'done'>('ask');
+  const [state, setState] = useState<'ask' | 'sending' | 'why' | 'done'>('ask');
   const [error, setError] = useState('');
-  const rate = (helpful: boolean) => {
+  // A "no" is saved at once; the reason is extra, so leaving it out loses nothing.
+  const rate = (helpful: boolean, reason?: FeedbackReason) => {
+    const before = reason ? 'why' : 'ask';
     setState('sending');
     setError('');
-    api.rate(questionId, helpful).then(
-      () => setState('done'),
+    api.rate(questionId, helpful, reason).then(
+      () => setState(helpful || reason ? 'done' : 'why'),
       (err) => {
-        setState('ask');
+        setState(before);
         setError(errorText(err));
       },
     );
   };
   if (state === 'done') return <p className="feedback" role="status">תודה על המשוב.</p>;
+  if (state === 'why') {
+    return (
+      <div className="feedback">
+        <span role="status">תודה. מה לא עזר?</span>
+        {REASONS.map(([reason, label]) => (
+          <button key={reason} type="button" onClick={() => rate(false, reason)}>{label}</button>
+        ))}
+        {error && <span className="error" role="alert">{error}</span>}
+      </div>
+    );
+  }
   return (
     <div className="feedback">
       <span>האם זה ענה על השאלה?</span>

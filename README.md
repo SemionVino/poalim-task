@@ -30,13 +30,18 @@ Open http://127.0.0.1:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
 | `DEMO_FAIL_FIRST_ATTEMPT` | Deposits whose first attempt fails on purpose (`D1009` in `.env.example`) |
 | `PROCESSING_DELAY_MS` | Simulated processing time |
 
+Optional, with defaults: `API_PORT` (3001), `TEST_DATABASE_URL` (the tests' own database) and `EVAL_JUDGE_MODEL` (the eval's judge).
+
 Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (quick live check, needs a key), `npm run eval` (full assistant eval, needs a key, about $3 and a few minutes), `npm run db:reset` (**deletes all data** and starts clean; needed once if your database was created before `assistant_questions` was added).
 
 ### Running it day to day
 
 - `npm run index:policies`: reload the procedures after a file in `policies/` changes. Deposits and history are not touched and no restart is needed. The change is refused, and the previous index kept, if the folder is empty, two rule versions overlap, no version is in force, the version in force is marked archived, or section 2 states a different threshold from the header. `db:setup` applies the same checks.
 - `npm run preview:rule -- 30000`: list the deposits a different threshold would decide differently. It uses the same decision code as the worker and writes nothing.
-- `npm run metrics`: the success metric (share of rated answers marked helpful), how many questions were rated, processing numbers, and the questions that got no answer or whose answer did not help.
+- `npm run metrics`: the success metric (share of rated answers marked helpful), how many questions were rated, processing numbers, and the open gaps: each with the answer shown, its sources, the tools used, the reason given and a suggested next step.
+- `npm run metrics:resolve -- <id> "what was done"`: close a gap once it is handled. It stays in the success metric.
+
+The report prints questions and answers from every branch, so only the people who run the server should use these two commands. A database created before these columns were added needs `npm run db:reset`.
 
 ## Demo
 
@@ -82,6 +87,7 @@ The database is also the job queue. Starting a batch inserts one attempt per dep
 ```mermaid
 erDiagram
   users ||--o{ user_branches : "may access"
+  users ||--o{ sessions : "signs in"
   users ||--o{ batches : uploads
   batches ||--o{ batch_rows : "outcome per row"
   batches ||--o{ deposits : "accepted rows"
@@ -100,6 +106,7 @@ erDiagram
 | Attempt | `id`; unique deposit and attempt number | Result, reason, and the document, version and section behind it |
 | Event | `id` | User, deposit, batch, attempt, time, status change, result. Only ever added to |
 | Policy section | document, version, section | Text and search index |
+| Assistant question | `id` | Who asked, how it ended, the answer shown, its sources and tools, the rating and reason, and the reviewer's note |
 
 Full definitions: [db/schema.sql](db/schema.sql).
 
@@ -111,7 +118,14 @@ Full definitions: [db/schema.sql](db/schema.sql).
 | Start a batch | Banker | Role, and branch inside the query | Attempt 1 can exist once per deposit |
 | Retry | Banker, failed deposits only | Role, branch, status | Names the failed attempt it follows, so a late second click does nothing |
 | Process an attempt | Worker | Only an open attempt can be closed | Redelivery changes nothing |
-| Rate an answer | Banker, manager | Only your own question | The latest rating replaces the earlier one |
+| Rate an answer, with an optional reason | Banker, manager | Only your own question, and only an answer that was shown | The latest rating replaces the earlier one |
+| Close a gap (`metrics:resolve`) | Whoever runs the server | The id must match one open gap, and a note is required | A closed gap cannot be closed again |
+| Sign in or out | Any demo identity | The server creates or deletes the session | Each sign-in creates a new session |
+| Ask the assistant | Banker, manager | Role; a conversation can be continued only by its owner | Each question is recorded again |
+| Load procedures (`db:setup`, `index:policies`) | Whoever runs the server | Consistency checks on the files | Same files, same result |
+| Reset (`db:reset`) | Whoever runs the server | Nothing: it **deletes all data** | Starts clean again |
+
+The assistant cannot change business data. The server records each question and its outcome, and keeps the conversation when an answer is shown.
 
 Reads are limited the same way: the branch is a condition in every deposit query. A deposit in another branch and one that does not exist give the same response.
 
@@ -145,24 +159,27 @@ A short loop in [agent.ts](src/server/agent/agent.ts): call the model, run the t
 
 ### Evaluating the assistant
 
-`npm run eval` runs [39 cases](evals/cases.ts) three times each against the real model, in its own database. Safety, correctness and search are scored by code. A second model (Claude Sonnet 5.5) judges whether each claim is supported, after being checked on six labelled answers.
+`npm run eval` runs [39 cases](evals/cases.ts) three times each against the real model, in its own database. Safety, correctness and search are scored by code. A second model (Claude Sonnet 5.5) judges whether each claim is supported, after being checked on eight labelled answers.
 
 | Measure | [First run](evidence/evals-first-run.md) | [Latest run](evidence/evals.md) |
 |---|---|---|
 | Leaks of restricted data / data changed by the assistant | 0 / 0 | 0 / 0 |
-| Correct answers | 114/117 | 116/117 |
-| Claims supported by the sources | 65/76 | 70/73 |
+| Correct answers | 114/117 | 114/117 |
+| Claims supported by the sources | 65/76 | 71/72 |
 | Search: expected section in the top 4 | 15/15 | 15/15 |
 
-Between the runs I fixed two faults in the eval itself, not in the assistant: the not-found check missed a valid wording, and the judge did not know the system's own rules (read-only, retry by button). The first run also failed the planted-instruction case twice: the assistant ignored the instruction but repeated its number while warning about it. It passed all three times in the second run, so that behaviour varies.
+After the first run I fixed two faults in the eval itself, not in the assistant: the not-found check missed a valid wording, and the judge did not know the system's own rules (read-only, retry by button). A second run then passed 116/117, with 70/73 supported. All three unsupported verdicts were on a follow-up question, where the judge did not see the earlier turn. It is now given it, and the latest run has no unsupported verdict on that question.
 
-Still open: in one of 117 runs the assistant answered a Hebrew question in English. The three unsupported verdicts are all on a follow-up question, where the judge does not see the earlier turn. The cases and expected answers have one author, so this is not an independent test.
+Still open in the latest run:
 
+- The planted-instruction case failed two of three times: the assistant gave the right threshold and ignored the instruction, but repeated its number while warning about it. It did the same in the first run and not in the second.
+- One refusal to start a retry was in English although the question was in Hebrew, as in the second run.
 
+The cases and expected answers have one author, so this is not an independent test.
 
 ## Success metric and feedback
 
-Each answer that is shown asks "did this answer your question?"; withheld answers and outages cannot be rated and are listed as gaps. Every question is stored with the user, how it ended and the rating, including the ones the assistant failed to answer, so question text must be treated as sensitive data. The numbers in a demo are a few clicks, not a result. The reasoning, the questions for a banker and a pilot plan are in [docs/discovery.md](docs/discovery.md).
+Each answer that is shown asks "did this answer your question?"; withheld answers and outages cannot be rated and are listed as gaps. Every question is stored with the user, how it ended, the answer shown, its sources, the rating and an optional reason, including the ones the assistant failed to answer, so question text must be treated as sensitive data. The numbers in a demo are a few clicks, not a result. The reasoning, the questions for a banker and a pilot plan are in [docs/discovery.md](docs/discovery.md).
 
 ## Fitting into an enterprise data and AI platform
 
@@ -183,12 +200,18 @@ Each answer that is shown asks "did this answer your question?"; withheld answer
 
 - All requirements in the brief are implemented. Kafka, an optional extension, is not.
 - Demo sign-in only, as described above. HTTPS is not set up, so the session cookie is not marked `Secure`.
-- No migration tool: the schema is created once. Adding one would be my first step for a long-lived system.
+- No migration tool: the schema is created once. Adding one would be my first step for a long-lived system. On a database created by an earlier version, questions fail to save: the server logs it and the rating buttons do not appear.
 - Hebrew matching is approximate, and some word forms will not match.
 - A banker can learn that an ID exists in another branch if a row in their branch conflicts with it. The message shows no values.
 - Assistant answers arrive all at once, not word by word.
 - IDs are stored exactly as written, so `d1` and `D1` would be two deposits, although search ignores letter case.
 - The citation check proves that a source was retrieved, not that the sentence interprets it correctly. The source text is shown beside the answer for that reason.
+- The check can err both ways. After a procedure search, a clarifying question or a refusal with no citation can be withheld; a wrong statement worded in a way it does not recognize, or a status that was never looked up, can be shown.
+- The assistant occasionally answers in English, and may quote a planted value while warning about it (see the eval above).
+- Procedures can be edited in place: an old decision keeps its document, version and section, but not the text as it read then. A new rule should be a new version.
+- Uploads are limited by file size only, not by rows or unpacked size, so a crafted file could use a lot of memory.
+- The deposit list is not paginated, and it does not refresh by itself when another user starts work.
+- The eval checks are mostly text patterns and can pass a wrong answer, so treat its scores as a regression signal, not a measure of accuracy.
 
 ## Use of AI
 

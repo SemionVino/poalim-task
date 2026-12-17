@@ -4,7 +4,7 @@ import { askAssistant, NOT_AVAILABLE, type ModelClient } from '../src/server/age
 import { buildApp } from '../src/server/app';
 import { pool } from '../src/server/db';
 import { NotFoundError } from '../src/server/errors';
-import { collectMetrics, rateAnswer } from '../src/server/metrics';
+import { collectMetrics, nextStep, rateAnswer, resolveGap } from '../src/server/metrics';
 import { loginAs, processedSample, resetDb, users } from './helpers';
 
 beforeEach(async () => {
@@ -327,4 +327,81 @@ test('a question whose turn throws is still recorded', async () => {
   await expect(ask(scripted(says('שלום')), 'a\u0000b')).rejects.toThrow();
   const { rows } = await pool.query('select question, outcome from assistant_questions order by created_at desc limit 1');
   expect(rows[0]).toEqual({ question: 'ab', outcome: 'unavailable' });
+});
+
+describe('the answer review loop', () => {
+  const row = async (columns: string) =>
+    (await pool.query(`select ${columns} from assistant_questions order by created_at desc limit 1`)).rows[0];
+  const answered = () =>
+    askAssistant({ model: scripted(tools(lookup('D1002'), THRESHOLD), says(CITED)).model }, users.north, { question: 'למה D1002 בבדיקה?' });
+
+  test('what the banker saw is kept with the question', async () => {
+    await answered();
+    expect(await row('answer, sources, tools')).toEqual({
+      answer: CITED,
+      sources: ['DEP-POLICY v3 §2'],
+      tools: ['get_deposit: ok', 'search_policies: ok'],
+    });
+  });
+
+  test('a failed reply keeps the message the banker saw', async () => {
+    const reply = await askAssistant({ model: scripted(new Error('down')).model }, users.north, { question: 'שאלה' });
+    expect(await row('answer, sources')).toEqual({ answer: reply.text, sources: [] });
+  });
+
+  test('a reason is accepted only with "no", and is cleared by "yes"', async () => {
+    const app = buildApp({ model: scripted(says(`${NOT_AVAILABLE}.`)).model });
+    const cookie = await loginAs(app, 'north');
+    const asked = await app.inject({ method: 'POST', url: '/api/assistant', headers: { cookie }, payload: { question: 'שאלה' } });
+    const rate = async (payload: object) =>
+      (await app.inject({ method: 'POST', url: `/api/assistant/${asked.json().questionId}/feedback`, headers: { cookie }, payload })).statusCode;
+
+    expect(await rate({ helpful: true, reason: 'wrong' })).toBe(400);
+    expect(await rate({ helpful: false, reason: 'other' })).toBe(400);
+    expect(await row('helpful, reason')).toEqual({ helpful: null, reason: null });
+    expect(await rate({ helpful: false, reason: 'wrong' })).toBe(204);
+    expect(await row('helpful, reason')).toEqual({ helpful: false, reason: 'wrong' });
+    expect(await rate({ helpful: true })).toBe(204);
+    expect(await row('helpful, reason')).toEqual({ helpful: true, reason: null });
+    await app.close();
+  });
+
+  test.each([
+    ['unavailable', null, /API key/],
+    ['unverified', null, /evals\/cases\.ts/],
+    ['not_available', null, /procedure owner/],
+    ['answered', 'wrong', /cited section/],
+    ['answered', 'unclear', /[Rr]eword/],
+    ['answered', 'off_topic', /tools/],
+    ['answered', null, /Ask the banker/],
+  ])('the next step for %s with reason %s', (outcome, reason, step) => {
+    expect(nextStep({ outcome, reason })).toMatch(step);
+  });
+
+  test('a handled gap leaves the list and does not change the metric', async () => {
+    const reply = await answered();
+    await rateAnswer(users.north, reply.questionId!, false, 'unclear');
+    const [gap] = (await collectMetrics()).gaps;
+    expect(gap).toMatchObject({ id: reply.questionId, answer: CITED, sources: ['DEP-POLICY v3 §2'], reason: 'unclear' });
+
+    await resolveGap(gap!.id.slice(0, 8), 'reworded section 2');
+    expect(await collectMetrics()).toMatchObject({ gaps: [], resolved: 1, rated: 1, helpful: 0 });
+    expect(await row('resolution')).toEqual({ resolution: 'reworded section 2' });
+  });
+
+  test('closing refuses a bad id or an empty note, and changes nothing', async () => {
+    for (const last of ['1', '2']) {
+      await pool.query(
+        `insert into assistant_questions (id, user_id, question, outcome)
+         values ($1, 'north', 'q', 'unavailable')`,
+        [`aaaaaaaa-0000-4000-8000-00000000000${last}`],
+      );
+    }
+    await expect(resolveGap('aaaaaaaa', 'note')).rejects.toThrow(/2 open/);
+    await expect(resolveGap('bbbbbbbb', 'note')).rejects.toThrow(/No open/);
+    await expect(resolveGap('aaaa', 'note')).rejects.toThrow(/at least 8/);
+    await expect(resolveGap('%%%%%%%%', 'note')).rejects.toThrow(/at least 8/);
+    await expect(resolveGap('aaaaaaaa-0000-4000-8000-000000000001', '  ')).rejects.toThrow(/note/);
+    expect((await collectMetrics()).resolved).toBe(0);
+  });
 });

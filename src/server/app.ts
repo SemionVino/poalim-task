@@ -4,7 +4,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { askAssistant, claudeClient, type ModelClient } from './agent/agent';
 import { createSession, currentUser, deleteSession, getSessionUser, listDemoUsers, requireRole, SESSION_COOKIE } from './auth';
-import { DEPOSIT_STATUSES } from '../shared/types';
+import { DEPOSIT_STATUSES, FEEDBACK_REASONS } from '../shared/types';
 import { getDeposit, listDeposits } from './deposits';
 import { AppError, BadRequestError, NotFoundError } from './errors';
 import { getBatch, getBatchRows, ingestWorkbook, listBatches } from './intake/intake';
@@ -21,6 +21,10 @@ const depositQuery = z.object({
   batchId: positiveInt.optional(),
 });
 const retryBody = z.object({ afterAttempt: z.number().int().positive().max(1_000_000) });
+
+const feedbackBody = z
+  .object({ helpful: z.boolean(), reason: z.enum(FEEDBACK_REASONS).optional() })
+  .refine((body) => !body.helpful || !body.reason);
 
 function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
   const result = schema.safeParse(value);
@@ -100,8 +104,8 @@ export function buildApp(deps: { logger?: boolean; model?: ModelClient } = {}): 
 
   app.post('/api/assistant/:id/feedback', { preHandler: requireRole('banker', 'manager') }, async (request, reply) => {
     const { id } = parse(z.object({ id: z.string().max(100) }), request.params);
-    const { helpful } = parse(z.object({ helpful: z.boolean() }), request.body);
-    await rateAnswer(currentUser(request), id, helpful);
+    const { helpful, reason } = parse(feedbackBody, request.body);
+    await rateAnswer(currentUser(request), id, helpful, reason);
     return reply.status(204).send();
   });
 

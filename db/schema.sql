@@ -133,5 +133,14 @@ create table assistant_questions (
   outcome    text not null check (outcome in ('answered', 'not_available', 'unverified', 'unavailable')),
   -- The person's own verdict. Null until they give one.
   helpful    boolean,
+  -- What the banker saw, so that a reviewer judges the same answer. Null when the turn broke.
+  answer     text,
+  sources    text[] not null default '{}',
+  tools      text[] not null default '{}',
+  -- Why it did not help. Optional.
+  reason     text check (reason in ('wrong', 'unclear', 'off_topic')),
+  -- A reviewer's note once the item was handled.
+  resolution  text,
+  resolved_at timestamptz,
   created_at timestamptz not null default now()
 );

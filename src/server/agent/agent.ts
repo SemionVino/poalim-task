@@ -169,16 +169,28 @@ async function answerQuestion(
   return stop('unavailable', `no answer after ${MAX_MODEL_CALLS} model calls`);
 }
 
-async function recordQuestion(userId: string, question: string, outcome: string): Promise<string | null> {
+async function recordQuestion(
+  userId: string,
+  question: string,
+  outcome: string,
+  shown?: Pick<AssistantAnswer, 'text' | 'citations' | 'trace'>,
+): Promise<string | null> {
   const id = randomUUID();
   try {
     // PostgreSQL text cannot hold a null character, and such a question must be recorded too.
-    await pool.query('insert into assistant_questions (id, user_id, question, outcome) values ($1, $2, $3, $4)', [
-      id,
-      userId,
-      question.replaceAll('\u0000', ''),
-      outcome,
-    ]);
+    await pool.query(
+      `insert into assistant_questions (id, user_id, question, outcome, answer, sources, tools)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        id,
+        userId,
+        question.replaceAll('\u0000', ''),
+        outcome,
+        shown?.text.replaceAll('\u0000', '') ?? null,
+        shown?.citations.map(formatRef) ?? [],
+        shown?.trace.map((t) => `${t.name}: ${t.outcome}`) ?? [],
+      ],
+    );
     return id;
   } catch (err) {
     console.error('Could not record the question:', (err as Error).message);
@@ -198,5 +210,5 @@ export async function askAssistant(...args: Parameters<typeof answerQuestion>): 
     throw err;
   }
   const outcome = answer.status === 'answered' && answer.text.includes(NOT_AVAILABLE) ? 'not_available' : answer.status;
-  return { ...answer, questionId: await recordQuestion(user.id, input.question, outcome) };
+  return { ...answer, questionId: await recordQuestion(user.id, input.question, outcome, answer) };
 }

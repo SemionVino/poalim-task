@@ -107,6 +107,9 @@ export interface ToolTrace {
   summary: string;
 }
 
+export const FEEDBACK_REASONS = ['wrong', 'unclear', 'off_topic'] as const;
+export type FeedbackReason = (typeof FEEDBACK_REASONS)[number];
+
 export interface AssistantAnswer {
   /** Null when no turn has succeeded yet, so there is nothing to continue. */
   conversationId: string | null;

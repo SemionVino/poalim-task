@@ -22,12 +22,12 @@ What I would do with the bank before building further. These are proposals to te
 
 Guardrails, measured by `npm run eval`: no leak of restricted data and no data changed by the assistant.
 
-`npm run metrics` prints the numbers and the list of gaps.
+`npm run metrics` prints the numbers and the list of gaps, and `npm run metrics:resolve` closes one with a note.
 
 ## Pilot
 
 - One branch, two weeks, with the assistant read-only as it is now.
-- A weekly review of the gap list with whoever owns the procedures. A gap leads to a procedure change, a data change or a fix in the system.
+- A weekly review of the gap list with whoever owns the procedures. A gap leads to a procedure change, a data change or a fix in the system, and is then closed with a note.
 - Before widening: agree with the branch manager what result is good enough.
 
 ## Risks

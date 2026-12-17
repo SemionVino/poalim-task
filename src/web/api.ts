@@ -1,4 +1,4 @@
-import type { AssistantAnswer, BatchRow, BatchSummary, DepositDetails, DepositListItem, DepositStatus, User } from '../shared/types';
+import type { AssistantAnswer, BatchRow, BatchSummary, DepositDetails, DepositListItem, DepositStatus, FeedbackReason, User } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -52,5 +52,6 @@ export const api = {
     call<{ queued: number }>('POST', `/api/deposits/${encodeURIComponent(id)}/retry`, { afterAttempt }),
   ask: (input: { question: string; conversationId?: string; selectedDepositId?: string }) =>
     call<AssistantAnswer>('POST', '/api/assistant', input),
-  rate: (questionId: string, helpful: boolean) => call<void>('POST', `/api/assistant/${questionId}/feedback`, { helpful }),
+  rate: (questionId: string, helpful: boolean, reason?: FeedbackReason) =>
+    call<void>('POST', `/api/assistant/${questionId}/feedback`, { helpful, reason }),
 };
