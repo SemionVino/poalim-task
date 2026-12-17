@@ -118,6 +118,24 @@ describe('row rules', () => {
     expect(await depositCount()).toBe(1);
   });
 
+  test('a row of formulas with no saved value is reported, not skipped', async () => {
+    const broken = Array.from({ length: 6 }, () => ({ formula: 'NA()' }));
+    const batch = await ingestWorkbook(users.ops, 'x.xlsx', await workbook([row(), broken]));
+    expect(batch.counts).toMatchObject({ ACCEPTED: 1, INVALID: 1 });
+  });
+
+  // One merged amount would otherwise be copied into every row it covers.
+  test('rows that share a merged cell are refused, and say why', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await workbook([row(), row({ deposit_id: 'X2' }), row({ deposit_id: 'X3' })])) as any);
+    wb.getWorksheet('Deposits')!.mergeCells('D2:D3');
+    const batch = await ingestWorkbook(users.ops, 'x.xlsx', Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(batch.counts).toMatchObject({ ACCEPTED: 1, INVALID: 2 });
+    const rows = await getBatchRows(users.ops, batch.id);
+    expect(rows[0]!.reason).toContain('amount: תא ממוזג');
+    expect(rows[1]!.reason).toContain('amount: תא ממוזג');
+  });
+
   test('every problem in a row is reported', async () => {
     const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ amount: -1, currency: 'EUR' })]));
     const [only] = await getBatchRows(users.ops, batch.id);

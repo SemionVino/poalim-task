@@ -321,3 +321,10 @@ describe('feedback and success metrics', () => {
     expect(metrics.medianSecondsToFinal).toEqual(expect.any(Number));
   });
 });
+
+// A null character cannot be stored, so saving the conversation fails after the model has answered.
+test('a question whose turn throws is still recorded', async () => {
+  await expect(ask(scripted(says('שלום')), 'a\u0000b')).rejects.toThrow();
+  const { rows } = await pool.query('select question, outcome from assistant_questions order by created_at desc limit 1');
+  expect(rows[0]).toEqual({ question: 'ab', outcome: 'unavailable' });
+});

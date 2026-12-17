@@ -26,7 +26,7 @@ function plainValue(value: ExcelJS.CellValue): unknown {
   return null;
 }
 
-async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCells }[]> {
+async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCells; merged: Column[] }[]> {
   const workbook = new ExcelJS.Workbook();
   try {
     const readable = await withoutNamespacePrefix(data);
@@ -50,14 +50,19 @@ async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCe
   // Choosing one of them silently could store the wrong value.
   if (repeated.size > 0) throw new BadRequestError(`בגיליון יש עמודות שמופיעות יותר מפעם אחת: ${[...repeated].join(', ')}.`);
 
-  const rows: { rowNumber: number; cells: RawCells }[] = [];
+  const rows: { rowNumber: number; cells: RawCells; merged: Column[] }[] = [];
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
     const row = sheet.getRow(rowNumber);
     const cells = Object.fromEntries(
       COLUMNS.map((column): [Column, unknown] => [column, plainValue(row.getCell(position.get(column)!).value)]),
     ) as RawCells;
-    const empty = Object.values(cells).every((v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === ''));
-    if (!empty) rows.push({ rowNumber, cells });
+    // Judged by what the file holds: a formula or an error with no readable value is content, and must be reported.
+    const empty = COLUMNS.every((column) => {
+      const v = row.getCell(position.get(column)!).value;
+      return v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+    });
+    const merged = COLUMNS.filter((column) => row.getCell(position.get(column)!).isMerged);
+    if (!empty) rows.push({ rowNumber, cells, merged });
   }
   if (rows.length === 0) throw new BadRequestError('בגיליון אין שורות נתונים.');
   return rows;
@@ -103,12 +108,17 @@ export async function ingestWorkbook(user: User, fileName: string, data: Buffer)
     await db.query('select pg_advisory_xact_lock($1)', [INTAKE_LOCK]);
     const batch = await db.query('insert into batches (file_name, uploaded_by) values ($1, $2) returning id', [fileName, user.id]);
     const id: number = batch.rows[0].id;
-    for (const { rowNumber, cells } of rows) {
+    for (const { rowNumber, cells, merged } of rows) {
       // Validation comes first, so that an invalid row never claims an ID.
       const checked = validateRow(cells);
-      const { outcome, reason } = checked.ok
+      // A merged cell shows one value for several rows, so none of them can be trusted.
+      const reasons = [
+        ...merged.map((column) => `${column}: תא ממוזג. יש לבטל את המיזוג ולמלא ערך בכל שורה`),
+        ...(checked.ok ? [] : checked.reasons),
+      ];
+      const { outcome, reason } = checked.ok && merged.length === 0
         ? await storeDeposit(db, id, user, checked.deposit)
-        : { outcome: 'INVALID' as const, reason: checked.reasons.join('; ') };
+        : { outcome: 'INVALID' as const, reason: reasons.join('; ') };
       await db.query(
         `insert into batch_rows (batch_id, row_number, deposit_id, branch_id, outcome, reason)
          values ($1, $2, $3, $4, $5, $6)`,

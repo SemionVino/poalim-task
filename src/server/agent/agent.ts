@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
 import type { AssistantAnswer, PolicyHit, ToolTrace, User } from '../../shared/types';
 import { pool } from '../db';
-import { NotFoundError } from '../errors';
+import { AppError, NotFoundError } from '../errors';
 import { CORRECTION, NOT_AVAILABLE, SYSTEM_PROMPT } from './prompt';
 import { formatRef, runTool, TOOLS } from './tools';
 
@@ -169,22 +169,34 @@ async function answerQuestion(
   return stop('unavailable', `no answer after ${MAX_MODEL_CALLS} model calls`);
 }
 
-/** Every question is recorded with how it ended, so that the ones that fail are seen too. */
-export async function askAssistant(...args: Parameters<typeof answerQuestion>): Promise<AssistantAnswer> {
-  const answer = await answerQuestion(...args);
-  const [, user, input] = args;
-  const outcome = answer.status === 'answered' && answer.text.includes(NOT_AVAILABLE) ? 'not_available' : answer.status;
-  const questionId = randomUUID();
+async function recordQuestion(userId: string, question: string, outcome: string): Promise<string | null> {
+  const id = randomUUID();
   try {
+    // PostgreSQL text cannot hold a null character, and such a question must be recorded too.
     await pool.query('insert into assistant_questions (id, user_id, question, outcome) values ($1, $2, $3, $4)', [
-      questionId,
-      user.id,
-      input.question,
+      id,
+      userId,
+      question.replaceAll('\u0000', ''),
       outcome,
     ]);
+    return id;
   } catch (err) {
     console.error('Could not record the question:', (err as Error).message);
-    return { ...answer, questionId: null };
+    return null;
   }
-  return { ...answer, questionId };
+}
+
+/** Every question is recorded with how it ended, so that the ones that fail are seen too. */
+export async function askAssistant(...args: Parameters<typeof answerQuestion>): Promise<AssistantAnswer> {
+  const [, user, input] = args;
+  let answer: Awaited<ReturnType<typeof answerQuestion>>;
+  try {
+    answer = await answerQuestion(...args);
+  } catch (err) {
+    // An expected refusal, such as an unknown conversation, is not a question the assistant failed to answer.
+    if (!(err instanceof AppError)) await recordQuestion(user.id, input.question, 'unavailable');
+    throw err;
+  }
+  const outcome = answer.status === 'answered' && answer.text.includes(NOT_AVAILABLE) ? 'not_available' : answer.status;
+  return { ...answer, questionId: await recordQuestion(user.id, input.question, outcome) };
 }
