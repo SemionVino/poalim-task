@@ -11,6 +11,7 @@ import {
 } from '../../shared/types';
 import { pool, withTransaction } from '../db';
 import { BadRequestError, NotFoundError } from '../errors';
+import { withoutNamespacePrefix } from './namespaces';
 import { COLUMNS, validateRow, type Column, type NewDeposit, type RawCells } from './validate';
 
 const SHEET = 'Deposits';
@@ -28,8 +29,9 @@ function plainValue(value: ExcelJS.CellValue): unknown {
 async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCells }[]> {
   const workbook = new ExcelJS.Workbook();
   try {
+    const readable = await withoutNamespacePrefix(data);
     // ExcelJS declares its own Buffer type, which differs from Node's.
-    await workbook.xlsx.load(data as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+    await workbook.xlsx.load(readable as unknown as Parameters<typeof workbook.xlsx.load>[0]);
   } catch {
     throw new BadRequestError('לא ניתן לקרוא את הקובץ. יש להעלות קובץ Excel מסוג xlsx.');
   }

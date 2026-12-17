@@ -54,6 +54,9 @@ function needsSource(text: string, turn: ToolTrace[]): boolean {
   return usedProcedures && !depositMissing;
 }
 
+// A document named in running text, with an optional version and section: "DEP-OPS v1 §4" or "DEP-OPS גרסה 1 סעיף 4".
+const REFERENCE = /(DEP-[A-Z]+)(?:[\s,]*(?:v|גרסה\s*)(\d+))?(?:[\s,]*(?:§|סעיף\s*)(\d+))?/g;
+
 /** Returns the cited sections, or null if the answer's sources do not hold up. */
 function checkSources(text: string, known: PolicyHit[], turn: ToolTrace[]): PolicyHit[] | null {
   const cited = new Map<string, PolicyHit>();
@@ -62,6 +65,18 @@ function checkSources(text: string, known: PolicyHit[], turn: ToolTrace[]): Poli
     const source = known.find((hit) => `[${formatRef(hit)}]` === brackets);
     if (!source) return null;
     cited.set(brackets, source);
+  }
+  // Without brackets too, a version or a section must be one that was retrieved. A name alone claims nothing.
+  for (const [, documentId, version, section] of text.matchAll(REFERENCE)) {
+    if (!version && !section) continue;
+    const source = known.find(
+      (hit) =>
+        hit.documentId === documentId &&
+        (!version || hit.version === Number(version)) &&
+        (!section || hit.section === Number(section)),
+    );
+    if (!source) return null;
+    if (section) cited.set(`[${formatRef(source)}]`, source);
   }
   if (cited.size === 0 && needsSource(text, turn)) return null;
   return [...cited.values()];

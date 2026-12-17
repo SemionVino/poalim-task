@@ -108,6 +108,7 @@ describe('checking sources', () => {
     ['a section that was never retrieved', 'כך כתוב [DEP-POLICY v9 §1].'],
     ['two sources in one pair of brackets', 'כך כתוב [DEP-POLICY v3 §2, DEP-OPS v1 §4].'],
     ['no source at all', 'הסף הוא 50,000.'],
+    ['an unretrieved section next to a real source', 'כך כתוב [DEP-POLICY v3 §2] וגם ב־DEP-OPS v1 §9.'],
   ])('an answer with %s is corrected once, then withheld', async (_name, text) => {
     const s = scripted(tools(THRESHOLD), says(text));
     const answer = await ask(s);
@@ -126,6 +127,15 @@ describe('checking sources', () => {
     expect((await ask(scripted(...replies))).status).toBe('unverified');
   });
 
+  // No search ran, so nothing else would make the server ask for a source.
+  test.each([
+    ['in Latin form', 'D1002 נבדקה לפי DEP-POLICY v9 §7.'],
+    ['in Hebrew words', 'D1002 נבדקה לפי DEP-POLICY גרסה 9 סעיף 7.'],
+    ['by version only', 'כך נקבע ב־DEP-POLICY v9.'],
+  ])('an invented source without brackets, written %s, is withheld', async (_name, text) => {
+    expect((await ask(scripted(says(text)))).status).toBe('unverified');
+  });
+
   test('a deposit that was not found needs no source, even if the procedures were searched', async () => {
     const text = 'ההפקדה D1003 לא נמצאה או שאינה נגישה לך.';
     expect(await ask(scripted(tools(lookup('D1003'), THRESHOLD), says(text)))).toMatchObject({ status: 'answered', text });
@@ -133,6 +143,16 @@ describe('checking sources', () => {
 
   test('ordinary talk about money or procedures is not mistaken for a rule', async () => {
     expect((await ask(scripted(says('אפשר לשאול אותי על כסף שהופקד, על הפקדה נוספת או על נהלים.')))).status).toBe('answered');
+  });
+
+  test('a retrieved section named without brackets is accepted and shown as a source', async () => {
+    const answer = await ask(scripted(tools(THRESHOLD), says('כך כתוב ב־DEP-POLICY v3 §2.')));
+    expect(answer.status).toBe('answered');
+    expect(answer.citations.map((c) => [c.documentId, c.version, c.section])).toEqual([['DEP-POLICY', 3, 2]]);
+  });
+
+  test('naming a document without a version or section is not a citation', async () => {
+    expect((await ask(scripted(says('אין לי גישה ל־DEP-MANAGER.')))).status).toBe('answered');
   });
 
   test('a corrected answer is shown', async () => {

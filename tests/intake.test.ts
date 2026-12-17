@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { buildApp } from '../src/server/app';
 import { pool } from '../src/server/db';
@@ -32,6 +33,17 @@ describe('the supplied file', () => {
     const batch = await ingestWorkbook(users.ops, 'deposits.xlsx', SAMPLE);
     expect(batch.counts).toEqual({ ACCEPTED: 7, DUPLICATE: 1, CONFLICT: 1, INVALID: 4 });
     expect(batch.statusCounts.PENDING).toBe(7);
+  });
+
+  // The file embedded in the brief, byte for byte. Its XML names every element with an "x:" prefix.
+  test('the original file from the brief is read like the copy saved by Excel', async () => {
+    const original = readFileSync('tests/fixtures/deposits-from-brief.xlsx');
+    const batch = await ingestWorkbook(users.ops, 'deposits.xlsx', original);
+    const rows = await getBatchRows(users.ops, batch.id);
+    await resetDb();
+    const copy = await ingestWorkbook(users.ops, 'deposits.xlsx', SAMPLE);
+    expect(batch.counts).toEqual({ ACCEPTED: 7, DUPLICATE: 1, CONFLICT: 1, INVALID: 4 });
+    expect(rows).toEqual(await getBatchRows(users.ops, copy.id));
   });
 
   test('reports the row number and a reason that names the field', async () => {
