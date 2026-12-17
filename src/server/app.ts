@@ -3,13 +3,24 @@ import multipart from '@fastify/multipart';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createSession, currentUser, deleteSession, getSessionUser, listDemoUsers, requireRole, SESSION_COOKIE } from './auth';
-import { AppError, BadRequestError } from './errors';
+import { DEPOSIT_STATUSES } from '../shared/types';
+import { getDeposit, listDeposits } from './deposits';
+import { AppError, BadRequestError, NotFoundError } from './errors';
 import { getBatch, getBatchRows, ingestWorkbook, listBatches } from './intake/intake';
+import { retryDeposit, startBatch } from './processing/processing';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const batchParams = z.object({ id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER) });
+const positiveInt = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const batchParams = z.object({ id: positiveInt });
+const depositParams = z.object({ id: z.string().min(1).max(100) });
+const depositQuery = z.object({
+  status: z.enum(DEPOSIT_STATUSES).optional(),
+  q: z.string().max(100).optional(),
+  batchId: positiveInt.optional(),
+});
+const retryBody = z.object({ afterAttempt: z.number().int().positive().max(1_000_000) });
 
-function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
   const result = schema.safeParse(value);
   if (!result.success) throw new BadRequestError('הבקשה אינה תקינה.');
   return result.data;
@@ -57,6 +68,22 @@ export function buildApp(deps: { logger?: boolean } = {}): FastifyInstance {
     const user = currentUser(request);
     return { batch: await getBatch(user, id), rows: await getBatchRows(user, id) };
   });
+
+  app.post('/api/batches/:id/start', { preHandler: requireRole('banker') }, async (request) =>
+    startBatch(currentUser(request), parse(batchParams, request.params).id),
+  );
+
+  app.get('/api/deposits', { preHandler: requireRole('banker', 'manager') }, async (request) =>
+    listDeposits(currentUser(request), parse(depositQuery, request.query)),
+  );
+  app.get('/api/deposits/:id', { preHandler: requireRole('banker', 'manager') }, async (request) => {
+    const deposit = await getDeposit(currentUser(request), parse(depositParams, request.params).id);
+    if (!deposit) throw new NotFoundError();
+    return deposit;
+  });
+  app.post('/api/deposits/:id/retry', { preHandler: requireRole('banker') }, async (request) =>
+    retryDeposit(currentUser(request), parse(depositParams, request.params).id, parse(retryBody, request.body).afterAttempt),
+  );
 
   return app;
 }
