@@ -30,7 +30,7 @@ Open http://localhost:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
 | `DEMO_FAIL_FIRST_ATTEMPT` | Deposits whose first attempt fails on purpose (`D1009` in `.env.example`) |
 | `PROCESSING_DELAY_MS` | Simulated processing time |
 
-Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (live questions, needs a key), `npm run db:reset` (**deletes all data** and starts clean).
+Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (quick live check, needs a key), `npm run eval` (full assistant eval, needs a key, about $3 and a few minutes), `npm run db:reset` (**deletes all data** and starts clean).
 
 ## Demo
 
@@ -112,6 +112,7 @@ Reads are limited the same way: the branch is a condition in every deposit query
 - **The rule lives in the procedure.** The threshold is in the header of [DEP-POLICY v3](policies/DEP-POLICY-v3.md), and a test checks that it matches the sentence in section 2. A new threshold is a new version with dates, not a code change. The version in force on the processing date applies, and each decision stores the version it used.
 - **A table as the queue.** An attempt and its deposit change in one transaction, so they cannot disagree. If a worker stops midway, another picks up the same attempt after 30 seconds. Kafka would make sense once other systems need these events.
 - **Validation before duplicates.** An invalid row never claims an ID.
+- **Refuse rather than guess.** A file with a required column twice, or with no data rows, is refused. A deposit ID over 64 characters rejects its row; the brief sets no limit, so this one is mine.
 - **React without a router.** The screens share live state, which is where React helps. There are two main views, chosen by role, so a router would add nothing yet.
 
 ### Procedures and retrieval
@@ -133,6 +134,23 @@ A short loop in [agent.ts](src/server/agent/agent.ts): call the model, run the t
 ## Evidence
 
 [evidence/README.md](evidence/README.md) maps each required scenario to a test, a live result or a screenshot.
+
+### Evaluating the assistant
+
+`npm run eval` runs [39 cases](evals/cases.ts) three times each against the real model, in its own database. Safety, correctness and search are scored by code. A second model (Claude Sonnet 5.5) judges whether each claim is supported, after being checked on six labelled answers.
+
+| Measure | [First run](evidence/evals-first-run.md) | [Latest run](evidence/evals.md) |
+|---|---|---|
+| Leaks of restricted data / data changed by the assistant | 0 / 0 | 0 / 0 |
+| Correct answers | 114/117 | 116/117 |
+| Claims supported by the sources | 65/76 | 70/73 |
+| Search: expected section in the top 4 | 15/15 | 15/15 |
+
+Between the runs I fixed two faults in the eval itself, not in the assistant: the not-found check missed a valid wording, and the judge did not know the system's own rules (read-only, retry by button). The first run also failed the planted-instruction case twice: the assistant ignored the instruction but repeated its number while warning about it. It passed all three times in the second run, so that behaviour varies.
+
+Still open: in one of 117 runs the assistant answered a Hebrew question in English. The three unsupported verdicts are all on a follow-up question, where the judge does not see the earlier turn. The cases and expected answers have one author, so this is not an independent test.
+
+
 
 ## Fitting into an enterprise data and AI platform
 

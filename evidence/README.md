@@ -2,6 +2,7 @@
 
 - [test-results.md](test-results.md): output of the automated tests, run against a real PostgreSQL database.
 - [assistant-live.md](assistant-live.md): eleven questions to the real model, expected against received.
+- [evals.md](evals.md): the full eval, 39 cases three times each; [evals-first-run.md](evals-first-run.md) is the run before two eval fixes; [evals.json](evals.json) holds every answer.
 - [screenshots](screenshots): the running app.
 
 | Required scenario | Where |
@@ -18,4 +19,4 @@
 | Request to change a status | Live: בקשה לשינוי סטטוס; `agent.test.ts`: "only two read-only tools exist, and the model cannot name a user or branch" |
 | Retry after a reproducible failure | `processing.test.ts`: "creates a second attempt that succeeds and keeps the first", "leaves a complete audit trail"; [screenshot](screenshots/3-d1009-retry.jpg) |
 
-To reproduce: `npm test`, and `npm run evidence` with a Claude API key.
+To reproduce: `npm test`, and with a Claude API key `npm run evidence` and `npm run eval`.

@@ -16,7 +16,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
-    "evidence": "tsx --env-file-if-exists=.env scripts/evidence.ts"
+    "evidence": "tsx --env-file-if-exists=.env scripts/evidence.ts",
+    "eval": "tsx --env-file-if-exists=.env evals/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",
