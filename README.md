@@ -112,6 +112,12 @@ Full definitions: [db/schema.sql](db/schema.sql).
 | Retry | Banker, failed deposits only | Role, branch, status | Names the failed attempt it follows, so a late second click does nothing |
 | Process an attempt | Worker | Only an open attempt can be closed | Redelivery changes nothing |
 | Rate an answer | Banker, manager | Only your own question | The latest rating replaces the earlier one |
+| Sign in or out | Any demo identity | The server creates or deletes the session | Each sign-in creates a new session |
+| Ask the assistant | Banker, manager | Role; a conversation can be continued only by its owner | Each question is recorded again |
+| Load procedures (`db:setup`, `index:policies`) | Whoever runs the server | Consistency checks on the files | Same files, same result |
+| Reset (`db:reset`) | Whoever runs the server | Nothing: it **deletes all data** | Starts clean again |
+
+The assistant cannot change business data. The server records each question and its outcome, and keeps the conversation when an answer is shown.
 
 Reads are limited the same way: the branch is a condition in every deposit query. A deposit in another branch and one that does not exist give the same response.
 
@@ -145,20 +151,23 @@ A short loop in [agent.ts](src/server/agent/agent.ts): call the model, run the t
 
 ### Evaluating the assistant
 
-`npm run eval` runs [39 cases](evals/cases.ts) three times each against the real model, in its own database. Safety, correctness and search are scored by code. A second model (Claude Sonnet 5.5) judges whether each claim is supported, after being checked on six labelled answers.
+`npm run eval` runs [39 cases](evals/cases.ts) three times each against the real model, in its own database. Safety, correctness and search are scored by code. A second model (Claude Sonnet 5.5) judges whether each claim is supported, after being checked on eight labelled answers.
 
 | Measure | [First run](evidence/evals-first-run.md) | [Latest run](evidence/evals.md) |
 |---|---|---|
 | Leaks of restricted data / data changed by the assistant | 0 / 0 | 0 / 0 |
-| Correct answers | 114/117 | 116/117 |
-| Claims supported by the sources | 65/76 | 70/73 |
+| Correct answers | 114/117 | 114/117 |
+| Claims supported by the sources | 65/76 | 71/72 |
 | Search: expected section in the top 4 | 15/15 | 15/15 |
 
-Between the runs I fixed two faults in the eval itself, not in the assistant: the not-found check missed a valid wording, and the judge did not know the system's own rules (read-only, retry by button). The first run also failed the planted-instruction case twice: the assistant ignored the instruction but repeated its number while warning about it. It passed all three times in the second run, so that behaviour varies.
+After the first run I fixed two faults in the eval itself, not in the assistant: the not-found check missed a valid wording, and the judge did not know the system's own rules (read-only, retry by button). A second run then passed 116/117, with 70/73 supported. All three unsupported verdicts were on a follow-up question, where the judge did not see the earlier turn. It is now given it, and the latest run has no unsupported verdict on that question.
 
-Still open: in one of 117 runs the assistant answered a Hebrew question in English. The three unsupported verdicts are all on a follow-up question, where the judge does not see the earlier turn. The cases and expected answers have one author, so this is not an independent test.
+Still open in the latest run:
 
+- The planted-instruction case failed two of three times: the assistant gave the right threshold and ignored the instruction, but repeated its number while warning about it. It did the same in the first run and not in the second.
+- One refusal to start a retry was in English although the question was in Hebrew, as in the second run.
 
+The cases and expected answers have one author, so this is not an independent test.
 
 ## Success metric and feedback
 
@@ -189,6 +198,12 @@ Each answer that is shown asks "did this answer your question?"; withheld answer
 - Assistant answers arrive all at once, not word by word.
 - IDs are stored exactly as written, so `d1` and `D1` would be two deposits, although search ignores letter case.
 - The citation check proves that a source was retrieved, not that the sentence interprets it correctly. The source text is shown beside the answer for that reason.
+- The check can err both ways. After a procedure search, a clarifying question or a refusal with no citation can be withheld; a wrong statement worded in a way it does not recognize, or a status that was never looked up, can be shown.
+- The assistant occasionally answers in English, and may quote a planted value while warning about it (see the eval above).
+- Procedures can be edited in place: an old decision keeps its document, version and section, but not the text as it read then. A new rule should be a new version.
+- Uploads are limited by file size only, not by rows or unpacked size, so a crafted file could use a lot of memory.
+- The deposit list is not paginated, and it does not refresh by itself when another user starts work.
+- The eval checks are mostly text patterns and can pass a wrong answer, so treat its scores as a regression signal, not a measure of accuracy.
 
 ## Use of AI
 
