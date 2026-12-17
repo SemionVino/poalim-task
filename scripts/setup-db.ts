@@ -1,7 +1,8 @@
-// Creates the database, its tables and the demo users. Safe to run again; --reset deletes all data first.
+// Creates the database, its tables, the demo users and the procedure index. Safe to run again; --reset deletes all data first.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
+import { indexPolicies } from '../src/server/policies/index-policies';
 
 const DEMO_USERS = [
   { id: 'north', name: 'נועה, בנקאית סניף צפון', role: 'banker', branches: ['NORTH'] },
@@ -45,6 +46,7 @@ export async function setupDatabase(url: string, opts: { reset?: boolean } = {})
         u.branches,
       ]);
     }
+    await indexPolicies(client, 'policies');
     await client.query('commit');
   } catch (err) {
     await client.query('rollback');
