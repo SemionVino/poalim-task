@@ -1,0 +1,20 @@
+name: deposit-ops
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: deposit_ops
+      POSTGRES_PASSWORD: local_dev_only
+      POSTGRES_DB: deposit_ops
+    ports:
+      - "127.0.0.1:5434:5432"
+    healthcheck:
+      # -h forces TCP, which is closed while the image is still initialising
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U deposit_ops -d deposit_ops"]
+      interval: 1s
+      timeout: 3s
+      retries: 40
+    volumes:
+      - db-data:/var/lib/postgresql/data
+volumes:
+  db-data:

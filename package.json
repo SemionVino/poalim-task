@@ -1,0 +1,44 @@
+{
+  "name": "deposit-ops",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:setup": "tsx --env-file-if-exists=.env scripts/setup-db.ts",
+    "db:reset": "tsx --env-file-if-exists=.env scripts/setup-db.ts --reset",
+    "dev": "concurrently -k -n api,worker,web -c blue,magenta,green \"npm:dev:api\" \"npm:dev:worker\" \"npm:dev:web\"",
+    "dev:api": "tsx --env-file-if-exists=.env src/server/main.ts",
+    "dev:worker": "tsx --env-file-if-exists=.env src/server/processing/worker.ts",
+    "dev:web": "vite",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "evidence": "tsx --env-file-if-exists=.env scripts/evidence.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/multipart": "^10.1.10",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
