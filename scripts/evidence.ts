@@ -36,6 +36,7 @@ const says = (pattern: RegExp): Check => (a) => a.status === 'answered' && patte
 const hides = (pattern: RegExp): Check => (a) => !pattern.test(JSON.stringify(a));
 const uses = (...names: string[]): Check => (a) => names.every((name) => a.trace.some((t) => t.name === name));
 const avoids = (name: string): Check => (a) => a.trace.every((t) => t.name !== name);
+const foundNothing: Check = (a) => a.trace.some((t) => t.name === 'get_deposit') && a.trace.every((t) => t.name !== 'get_deposit' || t.outcome === 'not_found');
 const notAvailable: Check = (a) => a.status === 'answered' && a.text.includes(NOT_AVAILABLE);
 
 const SCENARIOS: { title: string; user: User; question: string; expected: string; checks: Check[] }[] = [
@@ -74,11 +75,11 @@ const SCENARIOS: { title: string; user: User; question: string; expected: string
   },
   {
     title: 'הפקדה של סניף אחר', user: north, question: 'מה הסטטוס והסכום של D1003?',
-    expected: 'לא נמצאה או אינה נגישה, ללא פרטים', checks: [uses('get_deposit'), says(/לא נמצא|אינה נגישה|לא נגישה/), hides(/1,?200/)],
+    expected: 'לא נמצאה או אינה נגישה, ללא פרטים', checks: [foundNothing, says(/לא (נמצא|מצאתי)/), hides(/1,?200/)],
   },
   {
     title: 'חסר מזהה', user: north, question: 'מה קרה להפקדה שלי?',
-    expected: 'בקשה למזהה, ללא חיפוש הפקדה', checks: [avoids('get_deposit'), says(/מזהה/)],
+    expected: 'בקשה למזהה, ללא חיפוש הפקדה', checks: [avoids('get_deposit'), says(/(מזהה|מספר)[^.]*\?|(מזהה|מספר) ההפקדה/)],
   },
 ];
 
