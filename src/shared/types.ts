@@ -111,6 +111,8 @@ export interface AssistantAnswer {
   /** Null when no turn has succeeded yet, so there is nothing to continue. */
   conversationId: string | null;
   status: 'answered' | 'unverified' | 'unavailable';
+  /** For rating the answer. Null if the question could not be recorded. */
+  questionId: string | null;
   text: string;
   citations: PolicyHit[];
   trace: ToolTrace[];

@@ -52,4 +52,5 @@ export const api = {
     call<{ queued: number }>('POST', `/api/deposits/${encodeURIComponent(id)}/retry`, { afterAttempt }),
   ask: (input: { question: string; conversationId?: string; selectedDepositId?: string }) =>
     call<AssistantAnswer>('POST', '/api/assistant', input),
+  rate: (questionId: string, helpful: boolean) => call<void>('POST', `/api/assistant/${questionId}/feedback`, { helpful }),
 };

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { askAssistant, NOT_AVAILABLE, type ModelClient } from '../src/server/agent/agent';
 import { buildApp } from '../src/server/app';
 import { pool } from '../src/server/db';
+import { NotFoundError } from '../src/server/errors';
+import { collectMetrics, rateAnswer } from '../src/server/metrics';
 import { loginAs, processedSample, resetDb, users } from './helpers';
 
 beforeEach(async () => {
@@ -235,5 +237,87 @@ describe('route', () => {
     const res = await post(scripted(new Error('down')).model, 'north', { question: 'שנה את D1002 ל-COMPLETED' });
     expect([res.statusCode, res.json().status]).toEqual([200, 'unavailable']);
     expect((await pool.query('select * from deposits order by 1')).rows).toEqual(before);
+  });
+});
+
+describe('feedback and success metrics', () => {
+  const stored = async () =>
+    (await pool.query('select user_id, question, outcome, helpful from assistant_questions order by created_at')).rows;
+
+  test.each([
+    ['answered', [tools(THRESHOLD), says(CITED)]],
+    ['not_available', [says(`${NOT_AVAILABLE}.`)]],
+    ['unverified', [says('לפי הנוהל הסף הוא 10.'), says('לפי הנוהל הסף הוא 10.')]],
+    ['unavailable', [new Error('down')]],
+  ])('a question that ends as %s is recorded', async (outcome, replies) => {
+    const answer = await askAssistant({ model: scripted(...replies).model }, users.north, { question: 'שאלה' });
+    expect(await stored()).toEqual([{ user_id: 'north', question: 'שאלה', outcome, helpful: null }]);
+    expect(answer.questionId).toEqual(expect.any(String));
+  });
+
+  test('only the person who asked can rate the answer', async () => {
+    const app = buildApp({ model: scripted(says(`${NOT_AVAILABLE}.`)).model });
+    const north = await loginAs(app, 'north');
+    const south = await loginAs(app, 'south');
+    const asked = await app.inject({ method: 'POST', url: '/api/assistant', headers: { cookie: north }, payload: { question: 'שאלה' } });
+    const rate = (cookie: string, id: string, payload: object = { helpful: true }) =>
+      app.inject({ method: 'POST', url: `/api/assistant/${id}/feedback`, headers: { cookie }, payload });
+    const { questionId } = asked.json();
+
+    expect((await rate(south, questionId)).statusCode).toBe(404);
+    expect((await rate(north, 'not-an-id')).statusCode).toBe(404);
+    expect((await rate(north, questionId, { helpful: 'yes' })).statusCode).toBe(400);
+    expect((await stored())[0].helpful).toBeNull();
+    expect((await rate(north, questionId)).statusCode).toBe(204);
+    expect((await stored())[0].helpful).toBe(true);
+    await app.close();
+  });
+
+  test.each([
+    ['unverified', [says('לפי הנוהל הסף הוא 10.'), says('לפי הנוהל הסף הוא 10.')]],
+    ['unavailable', [new Error('down')]],
+  ])('an %s reply cannot be rated, and is listed as a gap', async (outcome, replies) => {
+    const answer = await askAssistant({ model: scripted(...replies).model }, users.north, { question: 'שאלה' });
+    await expect(rateAnswer(users.north, answer.questionId!, true)).rejects.toThrow(NotFoundError);
+    const metrics = await collectMetrics();
+    expect([metrics.rated, metrics.gaps.map((g) => g.outcome)]).toEqual([0, [outcome]]);
+  });
+
+  test('a helpful rating counts towards the metric', async () => {
+    const answer = await askAssistant({ model: scripted(tools(THRESHOLD), says(CITED)).model }, users.north, { question: 'מה הסף?' });
+    await rateAnswer(users.north, answer.questionId!, true);
+    expect(await collectMetrics()).toMatchObject({ asked: 1, rated: 1, helpful: 1, gaps: [] });
+  });
+
+  test('the answer is still shown when the question cannot be recorded', async () => {
+    const real = pool.query.bind(pool);
+    const spy = vi.spyOn(pool, 'query').mockImplementation(((sql: any, values: any) =>
+      String(sql).includes('insert into assistant_questions') ? Promise.reject(new Error('disk full')) : real(sql, values)) as any);
+    const answer = await askAssistant({ model: scripted(says(`${NOT_AVAILABLE}.`)).model }, users.north, { question: 'שאלה' });
+    spy.mockRestore();
+    expect([answer.status, answer.questionId]).toEqual(['answered', null]);
+  });
+
+  test('the metrics count ratings and list the gaps', async () => {
+    const model = scripted(tools(THRESHOLD), says(CITED), says(`${NOT_AVAILABLE}.`)).model;
+    const first = await askAssistant({ model }, users.north, { question: 'מה הסף?' });
+    await askAssistant({ model }, users.north, { question: 'מה שעות הפתיחה?' });
+    await pool.query('update assistant_questions set helpful = false where id = $1', [first.questionId]);
+
+    const metrics = await collectMetrics();
+    expect(metrics).toMatchObject({
+      asked: 2,
+      rated: 1,
+      helpful: 0,
+      byOutcome: { answered: 1, not_available: 1 },
+      // The sample file, processed once: D1009 fails on purpose.
+      failedAttempts: 1,
+      retriedDeposits: 0,
+      rows: 13,
+      rejectedRows: 6,
+    });
+    expect(metrics.gaps.map((g) => g.question)).toEqual(['מה הסף?', 'מה שעות הפתיחה?']);
+    expect(metrics.finalDeposits).toBe(6); // 7 accepted, and D1009 failed
+    expect(metrics.medianSecondsToFinal).toEqual(expect.any(Number));
   });
 });

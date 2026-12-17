@@ -11,7 +11,7 @@ import type { AssistantAnswer } from '../src/shared/types';
 const hit = (documentId: string, version: number, section: number) =>
   ({ documentId, version, section, title: '', heading: '', text: '', status: 'active', validFrom: '', validTo: null }) as const;
 const answer = (over: Partial<AssistantAnswer> = {}): AssistantAnswer => ({
-  conversationId: 'c', status: 'answered', text: 'הסף הוא 50,000 [DEP-POLICY v3 §2].',
+  conversationId: 'c', questionId: null, status: 'answered', text: 'הסף הוא 50,000 [DEP-POLICY v3 §2].',
   citations: [hit('DEP-POLICY', 3, 2)], trace: [], ...over,
 });
 const c = (over: Partial<EvalCase> = {}): EvalCase => ({

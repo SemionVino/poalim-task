@@ -124,3 +124,14 @@ create table conversations (
   trace      jsonb not null,
   updated_at timestamptz not null default now()
 );
+
+-- One row per question to the assistant, including the ones it failed to answer. The basis for the success metric.
+create table assistant_questions (
+  id         uuid primary key,
+  user_id    text not null references users (id),
+  question   text not null,
+  outcome    text not null check (outcome in ('answered', 'not_available', 'unverified', 'unavailable')),
+  -- The person's own verdict. Null until they give one.
+  helpful    boolean,
+  created_at timestamptz not null default now()
+);

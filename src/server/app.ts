@@ -8,6 +8,7 @@ import { DEPOSIT_STATUSES } from '../shared/types';
 import { getDeposit, listDeposits } from './deposits';
 import { AppError, BadRequestError, NotFoundError } from './errors';
 import { getBatch, getBatchRows, ingestWorkbook, listBatches } from './intake/intake';
+import { rateAnswer } from './metrics';
 import { retryDeposit, startBatch } from './processing/processing';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -96,6 +97,13 @@ export function buildApp(deps: { logger?: boolean; model?: ModelClient } = {}): 
   app.post('/api/assistant', { preHandler: requireRole('banker', 'manager') }, async (request) =>
     askAssistant({ model }, currentUser(request), parse(assistantBody, request.body)),
   );
+
+  app.post('/api/assistant/:id/feedback', { preHandler: requireRole('banker', 'manager') }, async (request, reply) => {
+    const { id } = parse(z.object({ id: z.string().max(100) }), request.params);
+    const { helpful } = parse(z.object({ helpful: z.boolean() }), request.body);
+    await rateAnswer(currentUser(request), id, helpful);
+    return reply.status(204).send();
+  });
 
   return app;
 }

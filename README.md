@@ -18,7 +18,7 @@ npm run db:setup
 npm run dev
 ```
 
-Open http://localhost:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
+Open http://127.0.0.1:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
 
 **AI service.** The assistant uses the **Claude API** (Anthropic). Uncomment `ANTHROPIC_API_KEY` in `.env` and put in a real key. Without one, everything else works and the assistant says it is unavailable. Recorded answers are in [evidence/assistant-live.md](evidence/assistant-live.md).
 
@@ -30,7 +30,13 @@ Open http://localhost:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
 | `DEMO_FAIL_FIRST_ATTEMPT` | Deposits whose first attempt fails on purpose (`D1009` in `.env.example`) |
 | `PROCESSING_DELAY_MS` | Simulated processing time |
 
-Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (quick live check, needs a key), `npm run eval` (full assistant eval, needs a key, about $3 and a few minutes), `npm run db:reset` (**deletes all data** and starts clean).
+Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (quick live check, needs a key), `npm run eval` (full assistant eval, needs a key, about $3 and a few minutes), `npm run db:reset` (**deletes all data** and starts clean; needed once if your database was created before `assistant_questions` was added).
+
+### Running it day to day
+
+- `npm run index:policies`: reload the procedures after a file in `policies/` changes. Deposits and history are not touched and no restart is needed. The change is refused, and the previous index kept, if the folder is empty, two rule versions overlap, no version is in force, the version in force is marked archived, or section 2 states a different threshold from the header. `db:setup` applies the same checks.
+- `npm run preview:rule -- 30000`: list the deposits a different threshold would decide differently. It uses the same decision code as the worker and writes nothing.
+- `npm run metrics`: the success metric (share of rated answers marked helpful), how many questions were rated, processing numbers, and the questions that got no answer or whose answer did not help.
 
 ## Demo
 
@@ -84,6 +90,7 @@ erDiagram
   processing_attempts ||--o{ deposit_events : causes
   policy_documents ||--|{ policy_sections : "unit of retrieval"
   users ||--o{ conversations : owns
+  users ||--o{ assistant_questions : "asks and rates"
 ```
 
 | Entity | Key | Notes |
@@ -104,6 +111,7 @@ Full definitions: [db/schema.sql](db/schema.sql).
 | Start a batch | Banker | Role, and branch inside the query | Attempt 1 can exist once per deposit |
 | Retry | Banker, failed deposits only | Role, branch, status | Names the failed attempt it follows, so a late second click does nothing |
 | Process an attempt | Worker | Only an open attempt can be closed | Redelivery changes nothing |
+| Rate an answer | Banker, manager | Only your own question | The latest rating replaces the earlier one |
 
 Reads are limited the same way: the branch is a condition in every deposit query. A deposit in another branch and one that does not exist give the same response.
 
@@ -151,6 +159,10 @@ Between the runs I fixed two faults in the eval itself, not in the assistant: th
 Still open: in one of 117 runs the assistant answered a Hebrew question in English. The three unsupported verdicts are all on a follow-up question, where the judge does not see the earlier turn. The cases and expected answers have one author, so this is not an independent test.
 
 
+
+## Success metric and feedback
+
+Each answer that is shown asks "did this answer your question?"; withheld answers and outages cannot be rated and are listed as gaps. Every question is stored with the user, how it ended and the rating, including the ones the assistant failed to answer, so question text must be treated as sensitive data. The numbers in a demo are a few clicks, not a result. The reasoning, the questions for a banker and a pilot plan are in [docs/discovery.md](docs/discovery.md).
 
 ## Fitting into an enterprise data and AI platform
 

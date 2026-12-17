@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import pg from 'pg';
-import { indexPolicies } from '../src/server/policies/index-policies';
+import { bankToday } from '../src/server/bank-date';
+import { indexCheckedPolicies } from '../src/server/policies/index-policies';
 
 const DEMO_USERS = [
   { id: 'north', name: 'נועה, בנקאית סניף צפון', role: 'banker', branches: ['NORTH'] },
@@ -25,7 +26,7 @@ async function createDatabaseIfMissing(url: string): Promise<void> {
   }
 }
 
-export async function setupDatabase(url: string, opts: { reset?: boolean } = {}): Promise<void> {
+export async function setupDatabase(url: string, opts: { reset?: boolean; policies?: string } = {}): Promise<void> {
   await createDatabaseIfMissing(url);
   const client = new pg.Client({ connectionString: url });
   await client.connect();
@@ -46,7 +47,7 @@ export async function setupDatabase(url: string, opts: { reset?: boolean } = {})
         u.branches,
       ]);
     }
-    await indexPolicies(client, 'policies');
+    await indexCheckedPolicies(client, opts.policies ?? 'policies', bankToday());
     await client.query('commit');
   } catch (err) {
     await client.query('rollback');

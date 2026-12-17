@@ -70,7 +70,7 @@ const drain = async () => {
   for (let job = await claimAttempt(); job; job = await claimAttempt()) await runAttempt(job.attemptId);
 };
 async function seed(): Promise<void> {
-  await pool.query('truncate conversations, deposit_events, processing_attempts, deposits, batch_rows, batches restart identity cascade');
+  await pool.query('truncate assistant_questions, conversations, deposit_events, processing_attempts, deposits, batch_rows, batches restart identity cascade');
   const batch = await ingestWorkbook(users.ops, 'deposits.xlsx', readFileSync('data/deposits.xlsx'));
   for (const banker of [users.north, users.south]) await startBatch(banker, batch.id);
   await drain();

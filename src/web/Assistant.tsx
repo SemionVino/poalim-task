@@ -81,6 +81,31 @@ export function Assistant({ selectedId }: { selectedId?: string }) {
   );
 }
 
+function Feedback({ questionId }: { questionId: string }) {
+  const [state, setState] = useState<'ask' | 'sending' | 'done'>('ask');
+  const [error, setError] = useState('');
+  const rate = (helpful: boolean) => {
+    setState('sending');
+    setError('');
+    api.rate(questionId, helpful).then(
+      () => setState('done'),
+      (err) => {
+        setState('ask');
+        setError(errorText(err));
+      },
+    );
+  };
+  if (state === 'done') return <p className="feedback" role="status">תודה על המשוב.</p>;
+  return (
+    <div className="feedback">
+      <span>האם זה ענה על השאלה?</span>
+      <button type="button" disabled={state === 'sending'} onClick={() => rate(true)}>כן</button>
+      <button type="button" disabled={state === 'sending'} onClick={() => rate(false)}>לא</button>
+      {error && <span className="error" role="alert">{error}</span>}
+    </div>
+  );
+}
+
 function Answer({ answer }: { answer: AssistantAnswer }) {
   return (
     <>
@@ -97,6 +122,7 @@ function Answer({ answer }: { answer: AssistantAnswer }) {
           <p>{c.text}</p>
         </details>
       ))}
+      {answer.status === 'answered' && answer.questionId && <Feedback questionId={answer.questionId} />}
       {answer.trace.length > 0 && (
         <details className="trace">
           <summary>{answer.trace.length === 1 ? 'פעולה אחת של העוזר' : `${answer.trace.length} פעולות של העוזר`}</summary>

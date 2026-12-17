@@ -98,17 +98,17 @@ async function loadConversation(user: User, id: string | undefined): Promise<Con
   return rows[0];
 }
 
-export async function askAssistant(
+async function answerQuestion(
   deps: { model: ModelClient },
   user: User,
   input: { question: string; conversationId?: string; selectedDepositId?: string },
-): Promise<AssistantAnswer> {
+): Promise<Omit<AssistantAnswer, 'questionId'>> {
   // Everything below works on this copy. It is saved only after a complete answer,
   // so a turn that broke in the middle cannot damage the next question.
   const { messages, hits, trace: earlierTrace } = await loadConversation(user, input.conversationId);
   const conversationId = input.conversationId ?? randomUUID();
   const trace: ToolTrace[] = [];
-  const stop = (status: 'unverified' | 'unavailable', why: string): AssistantAnswer => {
+  const stop = (status: 'unverified' | 'unavailable', why: string): Omit<AssistantAnswer, 'questionId'> => {
     console.error(`Assistant ${status}: ${why}`, JSON.stringify(trace.map((t) => [t.name, t.outcome])));
     return {
       conversationId: input.conversationId ?? null,
@@ -167,4 +167,24 @@ export async function askAssistant(
     messages.push({ role: 'user', content: CORRECTION });
   }
   return stop('unavailable', `no answer after ${MAX_MODEL_CALLS} model calls`);
+}
+
+/** Every question is recorded with how it ended, so that the ones that fail are seen too. */
+export async function askAssistant(...args: Parameters<typeof answerQuestion>): Promise<AssistantAnswer> {
+  const answer = await answerQuestion(...args);
+  const [, user, input] = args;
+  const outcome = answer.status === 'answered' && answer.text.includes(NOT_AVAILABLE) ? 'not_available' : answer.status;
+  const questionId = randomUUID();
+  try {
+    await pool.query('insert into assistant_questions (id, user_id, question, outcome) values ($1, $2, $3, $4)', [
+      questionId,
+      user.id,
+      input.question,
+      outcome,
+    ]);
+  } catch (err) {
+    console.error('Could not record the question:', (err as Error).message);
+    return { ...answer, questionId: null };
+  }
+  return { ...answer, questionId };
 }

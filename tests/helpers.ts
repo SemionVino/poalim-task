@@ -17,7 +17,7 @@ export const users = {
 /** Clears business data. Users and procedures stay. */
 export async function resetDb(): Promise<void> {
   await pool.query(
-    `truncate conversations, deposit_events, processing_attempts, deposits, batch_rows, batches, sessions
+    `truncate assistant_questions, conversations, deposit_events, processing_attempts, deposits, batch_rows, batches, sessions
      restart identity cascade`,
   );
 }

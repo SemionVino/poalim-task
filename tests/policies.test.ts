@@ -1,4 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import pg from 'pg';
+import { setupDatabase } from '../scripts/setup-db';
+import { reloadPolicies } from '../src/server/policies/index-policies';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { searchTokens } from '../src/server/policies/hebrew';
@@ -98,5 +102,59 @@ describe('rule in force', () => {
   });
   test('a date with no rule is an error, not a guess', async () => {
     await expect(getRuleInForce('2024-01-01')).rejects.toThrow();
+  });
+});
+
+describe('reloading the procedures', () => {
+  test('database setup refuses the same changes as the reload', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'policies-'));
+    cpSync('policies', folder, { recursive: true });
+    const file = join(folder, 'DEP-POLICY-v3.md');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('threshold_amount: 50000', 'threshold_amount: 40000'));
+    await expect(setupDatabase(process.env.DATABASE_URL!, { policies: folder })).rejects.toThrow(/does not state the threshold/);
+    rmSync(folder, { recursive: true, force: true });
+    expect(await getRuleInForce(TODAY)).toMatchObject({ threshold: '50000.00' });
+  });
+
+  /** A copy of the real folder, changed by the test. The reload is tried against the test database. */
+  async function reload(change: (folder: string) => void = () => {}) {
+    const folder = mkdtempSync(join(tmpdir(), 'policies-'));
+    cpSync('policies', folder, { recursive: true });
+    change(folder);
+    const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await db.connect();
+    try {
+      return await reloadPolicies(db, folder, TODAY);
+    } finally {
+      await db.end();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  const edit = (file: string, from: string, to: string) => (folder: string) => {
+    const path = join(folder, file);
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes(from)) throw new Error(`${file} no longer contains ${from}`);
+    writeFileSync(path, text.replace(from, to));
+  };
+
+  test('a valid folder is loaded and reports the rule in force', async () => {
+    const loaded = await reload();
+    expect(loaded.documents).toHaveLength(4);
+    expect(loaded.rule).toEqual({ version: 3, currency: 'ILS', threshold: '50000.00' });
+  });
+
+  const SENTENCE = 'בסכום של 50,000 ש״ח ומעלה';
+  test.each([
+    ['the sentence states a longer number', edit('DEP-POLICY-v3.md', SENTENCE, 'בסכום של 150,000 ש״ח ומעלה'), /does not state the threshold/],
+    ['the old number is only mentioned in passing', edit('DEP-POLICY-v3.md', SENTENCE, 'בסכום של 60,000 ש״ח ומעלה (עד כה 50,000)'), /does not state the threshold/],
+    ['the version in force is archived', edit('DEP-POLICY-v3.md', 'status: active', 'status: archived'), /archived/],
+    ['the header and the text disagree', edit('DEP-POLICY-v3.md', 'threshold_amount: 50000', 'threshold_amount: 40000'), /does not state the threshold/],
+    ['two rule versions overlap', edit('DEP-POLICY-v2.md', 'valid_to: 2026-06-30', 'valid_to: 2026-12-31'), /overlap/],
+    ['no rule is in force', edit('DEP-POLICY-v3.md', 'valid_from: 2026-07-01', 'valid_from: 2027-01-01'), /in force/],
+    ['the folder is empty', (folder: string) => readdirSync(folder).forEach((file) => rmSync(join(folder, file))), /no procedure/i],
+  ])('refused when %s, and the old index stays', async (_name, change, message) => {
+    await expect(reload(change)).rejects.toThrow(message);
+    expect(await getRuleInForce(TODAY)).toMatchObject({ version: 3, threshold: '50000.00' });
+    expect(await search('north', 'סף לבדיקה ידנית')).toContain('DEP-POLICY v3 §2');
   });
 });

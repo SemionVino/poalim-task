@@ -125,6 +125,8 @@ dt { font-size: 0.85rem; }
 summary { cursor: pointer; }
 .source { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin-bottom: 6px; }
 .source p { margin-top: 6px; color: var(--muted); }
+.feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 0.85rem; color: var(--muted); }
+.feedback button { padding: 2px 12px; }
 .trace { font-size: 0.85rem; color: var(--muted); }
 .trace ol { padding-left: 18px; margin-top: 6px; }
 .trace code { display: block; overflow-wrap: anywhere; color: var(--ink); }

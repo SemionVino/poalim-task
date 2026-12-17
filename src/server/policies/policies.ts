@@ -1,4 +1,5 @@
 import type { PolicyHit, PolicyRef, User } from '../../shared/types';
+import { bankToday } from '../bank-date';
 import { pool } from '../db';
 import { searchTokens } from './hebrew';
 
@@ -13,8 +14,7 @@ export interface PolicyRule extends PolicyRef {
   threshold: string;
 }
 
-/** Today's date where the bank operates, whatever the server's time zone. */
-export const bankToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+export { bankToday };
 
 /**
  * Returns sections that share words with the question, best first. The caller decides whether they answer it.
