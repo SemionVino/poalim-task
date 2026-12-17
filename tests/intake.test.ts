@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { randomBytes } from 'node:crypto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { buildApp } from '../src/server/app';
 import { pool } from '../src/server/db';
@@ -89,6 +90,7 @@ describe('row rules', () => {
     ['blank customer', { customer_id: '   ' }, 'customer_id'],
     ['numeric ID', { deposit_id: 1001 }, 'deposit_id'],
     ['unknown branch', { branch_id: 'EAST' }, 'branch_id'],
+    ['ID longer than 64 characters', { deposit_id: 'L'.repeat(65) }, 'deposit_id'],
   ])('%s is invalid', async (_name, over, field) => {
     const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row(over)]));
     const [only] = await getBatchRows(users.ops, batch.id);
@@ -120,6 +122,39 @@ describe('row rules', () => {
   test('formatted but empty rows are skipped', async () => {
     const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row()], { emptyRows: 5 }));
     expect(await getBatchRows(users.ops, batch.id)).toHaveLength(1);
+  });
+});
+
+describe('identifier length and file structure', () => {
+  test('an ID of 64 characters is accepted and its details open, in Hebrew too', async () => {
+    const app = buildApp();
+    const cookie = await loginAs(app, 'north');
+    for (const id of ['L'.repeat(64), 'א'.repeat(64)]) {
+      const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ deposit_id: id })]));
+      expect(batch.counts.ACCEPTED).toBe(1);
+      const res = await app.inject({ url: `/api/deposits/${encodeURIComponent(id)}`, headers: { cookie } });
+      expect(res.statusCode).toBe(200);
+    }
+  });
+
+  test('a very long ID rejects its row only, and is not echoed in full', async () => {
+    const long = randomBytes(3000).toString('hex');
+    const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ deposit_id: long }), row()]));
+    const rows = await getBatchRows(users.ops, batch.id);
+    expect(rows.map((r) => r.outcome)).toEqual(['INVALID', 'ACCEPTED']);
+    expect(rows[0]!.depositId!.length).toBeLessThanOrEqual(65);
+  });
+
+  test.each([
+    ['the same column twice', () => workbook([[...row(), 999]], { header: [...HEADER, 'amount'] }), 'amount'],
+    ['a header with no rows', () => workbook([]), 'אין שורות נתונים'],
+    ['only blank rows', () => workbook([], { emptyRows: 3 }), 'אין שורות נתונים'],
+  ])('%s is refused and leaves no batch', async (_name, build, message) => {
+    await expect(ingestWorkbook(users.ops, 'f.xlsx', await build())).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining(message),
+    });
+    expect((await pool.query('select 1 from batches')).rowCount).toBe(0);
   });
 });
 

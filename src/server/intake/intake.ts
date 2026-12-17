@@ -37,9 +37,16 @@ async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCe
   if (!sheet) throw new BadRequestError(`בקובץ חסר הגיליון ${SHEET}.`);
 
   const position = new Map<string, number>();
-  sheet.getRow(1).eachCell((cell, column) => position.set(String(plainValue(cell.value)).trim(), column));
+  const repeated = new Set<string>();
+  sheet.getRow(1).eachCell((cell, column) => {
+    const title = String(plainValue(cell.value)).trim();
+    if (position.has(title) && (COLUMNS as readonly string[]).includes(title)) repeated.add(title);
+    position.set(title, column);
+  });
   const missing = COLUMNS.filter((column) => !position.has(column));
   if (missing.length > 0) throw new BadRequestError(`בגיליון חסרות העמודות: ${missing.join(', ')}.`);
+  // Choosing one of them silently could store the wrong value.
+  if (repeated.size > 0) throw new BadRequestError(`בגיליון יש עמודות שמופיעות יותר מפעם אחת: ${[...repeated].join(', ')}.`);
 
   const rows: { rowNumber: number; cells: RawCells }[] = [];
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
@@ -50,6 +57,7 @@ async function readRows(data: Buffer): Promise<{ rowNumber: number; cells: RawCe
     const empty = Object.values(cells).every((v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === ''));
     if (!empty) rows.push({ rowNumber, cells });
   }
+  if (rows.length === 0) throw new BadRequestError('בגיליון אין שורות נתונים.');
   return rows;
 }
 

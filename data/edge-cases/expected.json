@@ -1,0 +1,287 @@
+[
+  {
+    "row": 2,
+    "expected": "ACCEPTED",
+    "what": "just below the threshold"
+  },
+  {
+    "row": 3,
+    "expected": "ACCEPTED",
+    "what": "exactly the threshold"
+  },
+  {
+    "row": 4,
+    "expected": "ACCEPTED",
+    "what": "just above the threshold"
+  },
+  {
+    "row": 5,
+    "expected": "ACCEPTED",
+    "what": "large USD amount"
+  },
+  {
+    "row": 6,
+    "expected": "ACCEPTED",
+    "what": "smallest amount"
+  },
+  {
+    "row": 7,
+    "expected": "ACCEPTED",
+    "what": "largest amount the column holds"
+  },
+  {
+    "row": 8,
+    "expected": "ACCEPTED",
+    "what": "one decimal place"
+  },
+  {
+    "row": 9,
+    "expected": "ACCEPTED",
+    "what": "formula with a result"
+  },
+  {
+    "row": 10,
+    "expected": "ACCEPTED",
+    "what": "formula with binary noise"
+  },
+  {
+    "row": 11,
+    "expected": "INVALID",
+    "what": "zero"
+  },
+  {
+    "row": 12,
+    "expected": "INVALID",
+    "what": "negative"
+  },
+  {
+    "row": 13,
+    "expected": "INVALID",
+    "what": "three decimal places"
+  },
+  {
+    "row": 14,
+    "expected": "INVALID",
+    "what": "below one agora"
+  },
+  {
+    "row": 15,
+    "expected": "INVALID",
+    "what": "too large"
+  },
+  {
+    "row": 16,
+    "expected": "INVALID",
+    "what": "number stored as text"
+  },
+  {
+    "row": 17,
+    "expected": "INVALID",
+    "what": "text with a thousands separator"
+  },
+  {
+    "row": 18,
+    "expected": "INVALID",
+    "what": "boolean amount"
+  },
+  {
+    "row": 19,
+    "expected": "INVALID",
+    "what": "formula error"
+  },
+  {
+    "row": 20,
+    "expected": "INVALID",
+    "what": "formula without a saved result"
+  },
+  {
+    "row": 21,
+    "expected": "ACCEPTED",
+    "what": "leap day"
+  },
+  {
+    "row": 22,
+    "expected": "ACCEPTED",
+    "what": "date with a time"
+  },
+  {
+    "row": 23,
+    "expected": "ACCEPTED",
+    "what": "future date (no rule forbids it)"
+  },
+  {
+    "row": 24,
+    "expected": "INVALID",
+    "what": "date as text"
+  },
+  {
+    "row": 25,
+    "expected": "INVALID",
+    "what": "plain number instead of a date"
+  },
+  {
+    "row": 26,
+    "expected": "INVALID",
+    "what": "empty date"
+  },
+  {
+    "row": 27,
+    "expected": "ACCEPTED",
+    "what": "spaces around values are trimmed"
+  },
+  {
+    "row": 28,
+    "expected": "INVALID",
+    "what": "lower-case branch"
+  },
+  {
+    "row": 29,
+    "expected": "INVALID",
+    "what": "unknown branch"
+  },
+  {
+    "row": 30,
+    "expected": "INVALID",
+    "what": "missing branch"
+  },
+  {
+    "row": 31,
+    "expected": "INVALID",
+    "what": "lower-case currency"
+  },
+  {
+    "row": 32,
+    "expected": "INVALID",
+    "what": "unsupported currency"
+  },
+  {
+    "row": 33,
+    "expected": "INVALID",
+    "what": "currency symbol"
+  },
+  {
+    "row": 34,
+    "expected": "INVALID",
+    "what": "missing deposit ID"
+  },
+  {
+    "row": 35,
+    "expected": "INVALID",
+    "what": "ID of spaces only"
+  },
+  {
+    "row": 36,
+    "expected": "INVALID",
+    "what": "ID stored as a number"
+  },
+  {
+    "row": 37,
+    "expected": "INVALID",
+    "what": "missing customer"
+  },
+  {
+    "row": 38,
+    "expected": "INVALID",
+    "what": "customer stored as a number"
+  },
+  {
+    "row": 39,
+    "expected": "ACCEPTED",
+    "what": "Hebrew ID and customer"
+  },
+  {
+    "row": 40,
+    "expected": "ACCEPTED",
+    "what": "SQL text in the ID"
+  },
+  {
+    "row": 41,
+    "expected": "ACCEPTED",
+    "what": "HTML text in the ID"
+  },
+  {
+    "row": 42,
+    "expected": "ACCEPTED",
+    "what": "rich-text ID"
+  },
+  {
+    "row": 43,
+    "expected": "ACCEPTED",
+    "what": "hyperlink ID"
+  },
+  {
+    "row": 44,
+    "expected": "ACCEPTED",
+    "what": "URL characters in the ID"
+  },
+  {
+    "row": 45,
+    "expected": "ACCEPTED",
+    "what": "ID of exactly 64 characters"
+  },
+  {
+    "row": 46,
+    "expected": "INVALID",
+    "what": "ID of 150 characters"
+  },
+  {
+    "row": 47,
+    "expected": "INVALID",
+    "what": "every field wrong"
+  },
+  {
+    "row": 48,
+    "expected": "ACCEPTED",
+    "what": "first copy"
+  },
+  {
+    "row": 49,
+    "expected": "DUPLICATE",
+    "what": "identical copy"
+  },
+  {
+    "row": 50,
+    "expected": "CONFLICT",
+    "what": "same ID, other amount"
+  },
+  {
+    "row": 51,
+    "expected": "CONFLICT",
+    "what": "same ID, other branch"
+  },
+  {
+    "row": 52,
+    "expected": "INVALID",
+    "what": "invalid row does not claim its ID"
+  },
+  {
+    "row": 53,
+    "expected": "ACCEPTED",
+    "what": "the valid row after it is accepted"
+  },
+  {
+    "row": 54,
+    "expected": "ACCEPTED",
+    "what": "IDs differing in case are different deposits"
+  },
+  {
+    "row": 55,
+    "expected": "DUPLICATE",
+    "what": "copy of D1001 from the first file"
+  },
+  {
+    "row": 56,
+    "expected": "CONFLICT",
+    "what": "D1002 with another amount"
+  },
+  {
+    "row": 57,
+    "expected": "CONFLICT",
+    "what": "SOUTH deposit D1003 claimed by NORTH"
+  },
+  {
+    "row": 59,
+    "expected": "ACCEPTED",
+    "what": "row after the empty one"
+  }
+]

@@ -4,6 +4,9 @@ export const COLUMNS = ['deposit_id', 'customer_id', 'branch_id', 'amount', 'cur
 export type Column = (typeof COLUMNS)[number];
 export type RawCells = Record<Column, unknown>;
 
+// Longer IDs cannot be indexed or addressed in a URL.
+const MAX_ID_LENGTH = 64;
+
 export interface NewDeposit {
   depositId: string;
   customerId: string;
@@ -37,18 +40,22 @@ function asDate(value: unknown): string | null {
 export function validateRow(
   cells: RawCells,
 ): { depositId: string | null; branchId: Branch | null } & ({ ok: true; deposit: NewDeposit } | { ok: false; reasons: string[] }) {
-  const depositId = asText(cells.deposit_id);
+  const rawId = asText(cells.deposit_id);
+  const idTooLong = rawId !== null && rawId.length > MAX_ID_LENGTH;
+  // Shortened for the error report only; such a row is never stored as a deposit.
+  const depositId = idTooLong ? `${rawId.slice(0, MAX_ID_LENGTH)}…` : rawId;
   const customerId = asText(cells.customer_id);
   const branchId = asOneOf(cells.branch_id, BRANCHES);
   const amount = asAmount(cells.amount);
   const currency = asOneOf(cells.currency, CURRENCIES);
   const receivedDate = asDate(cells.received_date);
 
-  if (depositId && customerId && branchId && amount && currency && receivedDate) {
+  if (depositId && !idTooLong && customerId && branchId && amount && currency && receivedDate) {
     return { ok: true, depositId, branchId, deposit: { depositId, customerId, branchId, amount, currency, receivedDate } };
   }
   const reasons: string[] = [];
   if (!depositId) reasons.push('deposit_id: חסר מזהה הפקדה, או שאינו טקסט');
+  if (idTooLong) reasons.push(`deposit_id: מזהה ההפקדה ארוך מ־${MAX_ID_LENGTH} תווים`);
   if (!customerId) reasons.push('customer_id: חסר מזהה לקוח, או שאינו טקסט');
   if (!branchId) reasons.push('branch_id: הסניף חייב להיות NORTH או SOUTH');
   if (!amount) reasons.push('amount: נדרש מספר חיובי עם עד שתי ספרות אחרי הנקודה');
