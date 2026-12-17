@@ -16,7 +16,11 @@ export interface NewDeposit {
   receivedDate: string;
 }
 
-const asText = (value: unknown): string | null => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null);
+/** Text without invisible characters (direction marks, zero-width spaces), which would make equal IDs differ. */
+function asText(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value.replace(/\p{Cf}/gu, '').trim() || null;
+}
 
 const asOneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
   allowed.find((item) => item === asText(value)) ?? null;

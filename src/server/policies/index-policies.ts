@@ -89,6 +89,10 @@ async function checkRule(db: ClientBase, today: string): Promise<LoadedPolicies[
     [today],
   );
   for (const row of rows) {
+    // The sentence checked below is written in shekels, so the header cannot name another currency.
+    if (row.currency !== 'ILS') {
+      throw new Error(`DEP-POLICY v${row.version} states its threshold in shekels, but its header says ${row.currency}`);
+    }
     const written = Number(row.threshold).toLocaleString('en-US');
     // Every "<number> ש״ח ומעלה" in the section must be the header's number. Finding the number anywhere is not enough.
     const stated = [...(row.body ?? '').matchAll(/([\d,.]*\d) ש״ח ומעלה/g)].map((match) => match[1]);

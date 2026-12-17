@@ -110,6 +110,14 @@ describe('row rules', () => {
     expect(only!.reason).toContain(field);
   });
 
+  // Direction marks and zero-width spaces are common in Hebrew text pasted into Excel.
+  test('invisible characters do not make a second deposit of the same ID', async () => {
+    const data = await workbook([row(), row({ deposit_id: '\u200fX1\u200b', customer_id: 'C1\u200e' })]);
+    const batch = await ingestWorkbook(users.ops, 'x.xlsx', data);
+    expect(batch.counts).toMatchObject({ ACCEPTED: 1, DUPLICATE: 1 });
+    expect(await depositCount()).toBe(1);
+  });
+
   test('every problem in a row is reported', async () => {
     const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ amount: -1, currency: 'EUR' })]));
     const [only] = await getBatchRows(users.ops, batch.id);

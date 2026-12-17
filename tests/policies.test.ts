@@ -75,6 +75,13 @@ describe('search', () => {
     expect(found).toContain('DEP-POLICY v3 §2');
     expect(found.join()).not.toContain('v2');
   });
+  test('a version that is not yet in force stays hidden even with the archive', async () => {
+    // v2 is the archived version and started in 2025; v3 starts on 2026-07-01.
+    const hits = await searchPolicies(users.north, 'סף לבדיקה ידנית', { includeArchived: true, today: '2026-06-30' });
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.filter((h) => h.validFrom > '2026-06-30')).toEqual([]);
+  });
+
   test('the archive is available on request', async () => {
     expect(await search('north', 'סף היסטורי לבדיקה ידנית', true)).toContain('DEP-POLICY v2 §2');
   });
@@ -147,6 +154,7 @@ describe('reloading the procedures', () => {
   test.each([
     ['the sentence states a longer number', edit('DEP-POLICY-v3.md', SENTENCE, 'בסכום של 150,000 ש״ח ומעלה'), /does not state the threshold/],
     ['the old number is only mentioned in passing', edit('DEP-POLICY-v3.md', SENTENCE, 'בסכום של 60,000 ש״ח ומעלה (עד כה 50,000)'), /does not state the threshold/],
+    ['the header names a currency the text does not', edit('DEP-POLICY-v3.md', 'threshold_currency: ILS', 'threshold_currency: USD'), /shekels/],
     ['the version in force is archived', edit('DEP-POLICY-v3.md', 'status: active', 'status: archived'), /archived/],
     ['the header and the text disagree', edit('DEP-POLICY-v3.md', 'threshold_amount: 50000', 'threshold_amount: 40000'), /does not state the threshold/],
     ['two rule versions overlap', edit('DEP-POLICY-v2.md', 'valid_to: 2026-06-30', 'valid_to: 2026-12-31'), /overlap/],

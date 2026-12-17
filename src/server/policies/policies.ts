@@ -35,7 +35,8 @@ export async function searchPolicies(
      to_tsquery('simple', $1) q
      where s.search @@ q
        and $2 = any(d.roles)
-       and ($3 or (d.status = 'active' and d.valid_from <= $4::date and (d.valid_to is null or d.valid_to >= $4::date)))
+       and d.valid_from <= $4::date
+       and ($3 or (d.status = 'active' and (d.valid_to is null or d.valid_to >= $4::date)))
      order by ts_rank(s.search, q) desc, d.document_id, d.version desc, s.section
      limit $5`,
     // Tokens hold only letters and digits, so they cannot add search operators.
