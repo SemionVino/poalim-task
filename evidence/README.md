@@ -1,7 +1,7 @@
 # Evidence
 
 - [test-results.md](test-results.md): output of the automated tests, run against a real PostgreSQL database.
-- [assistant-live.md](assistant-live.md): ten questions to the real model, expected against received.
+- [assistant-live.md](assistant-live.md): eleven questions to the real model, expected against received.
 - [screenshots](screenshots): the running app.
 
 | Required scenario | Where |

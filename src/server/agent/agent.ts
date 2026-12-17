@@ -41,8 +41,21 @@ const request = (messages: Message[]): Params => ({
   messages,
 });
 
+// Wording that states a rule: "according to the procedure", "the procedure requires", or "the threshold".
+const STATES_A_RULE =
+  /(לפי|על פי|בהתאם ל)\s*ה?נו?הל|הנוהל (קובע|מגדיר|מחייב|מתיר|אוסר)|(?<![א-ת])[והבלמש]{0,3}סף(?![א-ת])/;
+
+/** Whether an answer without citations should have had one. */
+function needsSource(text: string, turn: ToolTrace[]): boolean {
+  if (STATES_A_RULE.test(text)) return true;
+  if (text.includes(NOT_AVAILABLE)) return false;
+  const usedProcedures = turn.some((t) => t.name === 'search_policies' && t.outcome === 'ok');
+  const depositMissing = turn.some((t) => t.outcome === 'not_found');
+  return usedProcedures && !depositMissing;
+}
+
 /** Returns the cited sections, or null if the answer's sources do not hold up. */
-function checkSources(text: string, known: PolicyHit[], searchedThisTurn: boolean): PolicyHit[] | null {
+function checkSources(text: string, known: PolicyHit[], turn: ToolTrace[]): PolicyHit[] | null {
   const cited = new Map<string, PolicyHit>();
   // Any brackets that mention a document must be exactly one retrieved source.
   for (const [brackets] of text.matchAll(/\[[^\]]*DEP-[^\]]*\]/g)) {
@@ -50,7 +63,7 @@ function checkSources(text: string, known: PolicyHit[], searchedThisTurn: boolea
     if (!source) return null;
     cited.set(brackets, source);
   }
-  if (cited.size === 0 && searchedThisTurn && !text.includes(NOT_AVAILABLE)) return null;
+  if (cited.size === 0 && needsSource(text, turn)) return null;
   return [...cited.values()];
 }
 
@@ -93,7 +106,6 @@ export async function askAssistant(
 
   const selected = input.selectedDepositId ? `\n\n(ההפקדה שנבחרה במסך: ${input.selectedDepositId})` : '';
   messages.push({ role: 'user', content: input.question + selected });
-  let searched = false;
   let corrected = false;
 
   for (let call = 1; call <= MAX_MODEL_CALLS; call++) {
@@ -113,7 +125,6 @@ export async function askAssistant(
         const result = await runTool(user, block.name, block.input);
         trace.push(result.trace);
         for (const hit of result.hits) {
-          searched = true;
           if (!hits.some((known) => formatRef(known) === formatRef(hit))) hits.push(hit);
         }
         results.push({ type: 'tool_result', tool_use_id: block.id, content: result.content, is_error: result.isError });
@@ -126,7 +137,7 @@ export async function askAssistant(
     const text = reply.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('').trim();
     if (text === '') return stop('unavailable', 'empty answer');
 
-    const citations = checkSources(text, hits, searched);
+    const citations = checkSources(text, hits, trace);
     if (citations) {
       await pool.query(
         `insert into conversations (id, user_id, messages, hits, trace) values ($1, $2, $3, $4, $5)

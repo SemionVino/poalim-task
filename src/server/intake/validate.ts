@@ -18,16 +18,20 @@ const asText = (value: unknown): string | null => (typeof value === 'string' && 
 const asOneOf = <T extends string>(value: unknown, allowed: readonly T[]): T | null =>
   allowed.find((item) => item === asText(value)) ?? null;
 
-/** The cell must hold a real number. Its shortest decimal form is what Excel shows, so no precision is lost. */
+/** The cell must hold a real number. Excel keeps 15 significant digits, so anything beyond them is rounding noise. */
 function asAmount(value: unknown): string | null {
   if (typeof value !== 'number') return null;
-  const text = String(value);
+  const text = String(Number(value.toPrecision(15)));
   return /^\d{1,12}(\.\d{1,2})?$/.test(text) && value > 0 ? text : null;
 }
 
 /** ExcelJS returns a Date only for a number formatted as a date, which is what makes it a real Excel date. */
-const asDate = (value: unknown): string | null =>
-  value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString().slice(0, 10) : null;
+function asDate(value: unknown): string | null {
+  if (!(value instanceof Date)) return null;
+  // Excel dates run from 1900 to 9999. A mistyped number in a date cell can land far outside. NaN fails both checks.
+  const year = value.getUTCFullYear();
+  return year >= 1900 && year <= 9999 ? value.toISOString().slice(0, 10) : null;
+}
 
 /** The branch and ID are returned even for an invalid row, so the problem can be shown to the right people. */
 export function validateRow(

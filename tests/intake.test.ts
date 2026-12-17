@@ -84,6 +84,8 @@ describe('row rules', () => {
     ['amount too large', { amount: 1e13 }, 'amount'],
     ['date as text', { received_date: '2026-11-23' }, 'received_date'],
     ['date as plain number', { received_date: 46349 }, 'received_date'],
+    ['mistyped date far in the future', { received_date: new Date(Date.UTC(57000, 0, 1)) }, 'received_date'],
+    ['zero formatted as a date', { received_date: new Date(Date.UTC(1899, 11, 30)) }, 'received_date'],
     ['blank customer', { customer_id: '   ' }, 'customer_id'],
     ['numeric ID', { deposit_id: 1001 }, 'deposit_id'],
     ['unknown branch', { branch_id: 'EAST' }, 'branch_id'],
@@ -108,6 +110,11 @@ describe('row rules', () => {
   test('a formula is judged by its result', async () => {
     const batch = await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ amount: { formula: '50+50', result: 100 } })]));
     expect(batch.counts.ACCEPTED).toBe(1);
+  });
+
+  test('a formula result is read as Excel shows it, without binary rounding noise', async () => {
+    await ingestWorkbook(users.ops, 'f.xlsx', await workbook([row({ amount: { formula: '0.1+0.2', result: 0.1 + 0.2 } })]));
+    expect((await pool.query('select amount from deposits')).rows).toEqual([{ amount: '0.30' }]);
   });
 
   test('formatted but empty rows are skipped', async () => {

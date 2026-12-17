@@ -31,7 +31,10 @@ export function Intake() {
         <form className="upload" onSubmit={upload}>
           <label>
             <span>קובץ Excel עם הגיליון <bdi>Deposits</bdi></span>
-            <input type="file" accept=".xlsx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input type="file" accept=".xlsx"
+              // Forgetting the previous choice lets the user pick the same file again after correcting it.
+              onClick={(e) => { e.currentTarget.value = ''; setFile(null); }}
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
           <button className="primary" disabled={!file || busy}>{busy ? 'קולט…' : 'קליטת הקובץ'}</button>
         </form>

@@ -27,14 +27,14 @@ Open http://localhost:5173. Ports used: 5173 (web), 3001 (API), 5434 (database).
 | `DATABASE_URL` | PostgreSQL connection |
 | `ANTHROPIC_API_KEY` | Claude API key, for the assistant only |
 | `ANTHROPIC_MODEL` | Model name |
-| `DEMO_FAIL_FIRST_ATTEMPT` | Deposits whose first attempt fails on purpose (default `D1009`) |
+| `DEMO_FAIL_FIRST_ATTEMPT` | Deposits whose first attempt fails on purpose (`D1009` in `.env.example`) |
 | `PROCESSING_DELAY_MS` | Simulated processing time |
 
 Other commands: `npm test` (needs the database container), `npm run typecheck`, `npm run evidence` (live questions, needs a key), `npm run db:reset` (**deletes all data** and starts clean).
 
 ## Demo
 
-Choose an identity on the first screen. There is no password: the server creates the session and reads role and branches from the database. In a bank, single sign-on would replace this.
+Choose an identity on the first screen. There is no password: the server creates the session and reads role and branches from the database. In a bank, single sign-on would replace this. Tabs of one browser share one session, so use a second browser or a private window to see two users side by side.
 
 | Identity | Can do |
 |---|---|
@@ -127,7 +127,7 @@ A short loop in [agent.ts](src/server/agent/agent.ts): call the model, run the t
 
 - Two tools, both read-only. No tool can change data, whatever the prompt says.
 - The model never supplies a user, role or branch. The customer ID is not sent to it.
-- The server checks each citation against the sections actually retrieved. An answer built on procedures without a valid source is sent back once, then withheld.
+- The server checks each citation against the sections actually retrieved. An answer that cites something else, or that states a rule or uses the procedures without a source, is sent back once and then withheld. Recognizing that an answer states a rule relies on its wording, so it is a safety net behind the instructions, not a proof.
 - The screen shows which tools ran, with their input and outcome.
 
 ## Evidence
@@ -157,6 +157,7 @@ A short loop in [agent.ts](src/server/agent/agent.ts): call the model, run the t
 - Hebrew matching is approximate, and some word forms will not match.
 - A banker can learn that an ID exists in another branch if a row in their branch conflicts with it. The message shows no values.
 - Assistant answers arrive all at once, not word by word.
+- IDs are stored exactly as written, so `d1` and `D1` would be two deposits, although search ignores letter case.
 - The citation check proves that a source was retrieved, not that the sentence interprets it correctly. The source text is shown beside the answer for that reason.
 
 ## Use of AI

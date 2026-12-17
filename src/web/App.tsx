@@ -17,6 +17,25 @@ export function App() {
     });
   }, []);
 
+  // Tabs share one session. If another tab switched the user, this one must not keep showing the previous user's data.
+  const signedIn = Boolean(user);
+  useEffect(() => {
+    if (!signedIn) return;
+    const recheck = () =>
+      api.session().then(
+        (current) => setUser((shown) => (shown && shown.id !== current.id ? current : shown)),
+        (err) => {
+          if (err instanceof ApiError && err.status === 401) setUser(null);
+        },
+      );
+    window.addEventListener('focus', recheck);
+    document.addEventListener('visibilitychange', recheck);
+    return () => {
+      window.removeEventListener('focus', recheck);
+      document.removeEventListener('visibilitychange', recheck);
+    };
+  }, [signedIn]);
+
   if (user === undefined) return <p className="loading">טוען…</p>;
   if (user === null) return <Login onSignIn={setUser} initialError={error} />;
 

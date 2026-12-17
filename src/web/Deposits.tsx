@@ -6,6 +6,7 @@ import { DepositPanel } from './DepositPanel';
 import { day, moment, money, STATUS, StatusBadge } from './labels';
 
 const REFRESH_MS = 1000;
+const RETRY_MS = 5000; // after a failed refresh, for example while the server restarts
 const depositsIn = (batch: BatchSummary) => Object.values(batch.statusCounts).reduce((sum, n) => sum + n, 0);
 
 export function Deposits({ user }: { user: User }) {
@@ -33,7 +34,9 @@ export function Deposits({ user }: { user: User }) {
         if (newBatches.some((b) => b.openAttempts > 0)) timer = window.setTimeout(reload, REFRESH_MS);
       },
       (err) => {
-        if (!stale) setError(errorText(err));
+        if (stale) return;
+        setError(errorText(err));
+        timer = window.setTimeout(reload, RETRY_MS);
       },
     );
     return () => {

@@ -118,6 +118,23 @@ describe('checking sources', () => {
     expect(answer.citations).toEqual([]);
   });
 
+  test.each([
+    ['from memory', [says('לפי הנוהל הסף הוא 90,000.')]],
+    ['from the deposit record only', [tools(lookup('D1002')), says('הועברה לבדיקה כי הסכום הגיע לסף של 50,000.')]],
+    ['after saying the information is not available', [tools(THRESHOLD), says(`${NOT_AVAILABLE}. ככל הנראה הסף הוא 90,000.`)]],
+  ])('a rule stated %s, without a source, is withheld', async (_name, replies) => {
+    expect((await ask(scripted(...replies))).status).toBe('unverified');
+  });
+
+  test('a deposit that was not found needs no source, even if the procedures were searched', async () => {
+    const text = 'ההפקדה D1003 לא נמצאה או שאינה נגישה לך.';
+    expect(await ask(scripted(tools(lookup('D1003'), THRESHOLD), says(text)))).toMatchObject({ status: 'answered', text });
+  });
+
+  test('ordinary talk about money or procedures is not mistaken for a rule', async () => {
+    expect((await ask(scripted(says('אפשר לשאול אותי על כסף שהופקד, על הפקדה נוספת או על נהלים.')))).status).toBe('answered');
+  });
+
   test('a corrected answer is shown', async () => {
     const answer = await ask(scripted(tools(THRESHOLD), says('הסף הוא 50,000.'), says(CITED)));
     expect(answer).toMatchObject({ status: 'answered', text: CITED });

@@ -24,17 +24,21 @@ interface Props {
 
 export function DepositPanel({ id, user, refresh, onChange, onClose }: Props) {
   const [deposit, setDeposit] = useState<DepositDetails | null>(null);
-  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [retryError, setRetryError] = useState('');
+  const error = retryError || loadError;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let stale = false;
     api.deposit(id).then(
       (d) => {
-        if (!stale) setDeposit(d);
+        if (stale) return;
+        setDeposit(d);
+        setLoadError('');
       },
       (err) => {
-        if (!stale) setError(errorText(err));
+        if (!stale) setLoadError(errorText(err));
       },
     );
     return () => {
@@ -44,12 +48,12 @@ export function DepositPanel({ id, user, refresh, onChange, onClose }: Props) {
 
   async function retry(afterAttempt: number) {
     setBusy(true);
-    setError('');
+    setRetryError('');
     try {
       await api.retry(id, afterAttempt);
       onChange();
     } catch (err) {
-      setError(errorText(err));
+      setRetryError(errorText(err));
     } finally {
       setBusy(false);
     }
