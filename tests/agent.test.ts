@@ -1,0 +1,198 @@
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { askAssistant, NOT_AVAILABLE, type ModelClient } from '../src/server/agent/agent';
+import { buildApp } from '../src/server/app';
+import { pool } from '../src/server/db';
+import { loginAs, processedSample, resetDb, users } from './helpers';
+
+beforeEach(async () => {
+  await resetDb();
+  await processedSample();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+type Call = { name: string; input: unknown };
+const tools = (...calls: Call[]) => ({
+  stop_reason: 'tool_use',
+  content: calls.map((c, i) => ({ type: 'tool_use', id: `t${Math.random()}${i}`, ...c })),
+});
+const says = (text: string, stop_reason = 'end_turn') => ({ stop_reason, content: [{ type: 'text', text }] });
+const lookup = (deposit_id: string): Call => ({ name: 'get_deposit', input: { deposit_id } });
+const search = (query: string, include_archived = false): Call => ({ name: 'search_policies', input: { query, include_archived } });
+const THRESHOLD = search('סף לבדיקה ידנית');
+const CITED = 'הסכום הגיע לסף [DEP-POLICY v3 §2].';
+
+/** Plays back fixed replies and keeps a copy of everything it was sent. */
+function scripted(...replies: (object | Error)[]) {
+  const sent: any[] = [];
+  const model: ModelClient = {
+    async create(params) {
+      sent.push(structuredClone(params));
+      const reply = replies[Math.min(sent.length, replies.length) - 1];
+      if (reply instanceof Error) throw reply;
+      return reply as any;
+    },
+  };
+  return { model, sent };
+}
+const ask = (s: { model: ModelClient }, question = 'שאלה', user = users.north as any, more = {}) =>
+  askAssistant({ model: s.model }, user, { question, ...more });
+const toolResults = (params: any) => params.messages.at(-1).content;
+
+describe('tools', () => {
+  test('both tools in one reply are answered together, and the answer carries its source', async () => {
+    const s = scripted(tools(lookup('D1002'), THRESHOLD), says(CITED));
+    const answer = await ask(s, 'למה D1002 הועברה לבדיקה?');
+    expect(toolResults(s.sent[1]).map((r: any) => r.type)).toEqual(['tool_result', 'tool_result']);
+    expect(toolResults(s.sent[1])[0].content).toContain('REVIEW_REQUIRED');
+    expect(answer.status).toBe('answered');
+    expect(answer.trace.map((t) => [t.name, t.outcome])).toEqual([['get_deposit', 'ok'], ['search_policies', 'ok']]);
+    expect(answer.citations).toHaveLength(1);
+    expect(answer.citations[0]).toMatchObject({ documentId: 'DEP-POLICY', version: 3, section: 2, text: expect.stringContaining('50,000') });
+  });
+
+  test('only two read-only tools exist, and the model cannot name a user or branch', async () => {
+    const s = scripted(says('שלום'));
+    await ask(s);
+    expect(s.sent[0].tools.map((t: any) => [t.name, Object.keys(t.input_schema.properties)])).toEqual([
+      ['get_deposit', ['deposit_id']],
+      ['search_policies', ['query', 'include_archived']],
+    ]);
+  });
+
+  test('another branch\'s deposit looks exactly like a missing one', async () => {
+    const s = scripted(tools(lookup('D1003'), lookup('D9999')), says('לא נמצאה'));
+    const answer = await ask(s);
+    const [other, missing] = toolResults(s.sent[1]);
+    expect(other.content).toBe(missing.content);
+    expect(answer.trace.map((t) => t.outcome)).toEqual(['not_found', 'not_found']);
+  });
+
+  test('the customer ID is not sent to the model', async () => {
+    const s = scripted(tools(lookup(' d1002 ')), says('נמצאה'));
+    const answer = await ask(s);
+    expect(answer.trace[0]!.outcome).toBe('ok');
+    expect(JSON.stringify(s.sent)).not.toContain('C202');
+  });
+
+  test('restricted text never reaches the model for a banker', async () => {
+    const code = /RT-[\w-]+/.exec(readFileSync('policies/DEP-MANAGER-v1.md', 'utf8'))![0];
+    const play = () => scripted(tools(search('קוד ניתוב למנהלים', true)), says(NOT_AVAILABLE));
+    const banker = play();
+    await ask(banker);
+    expect(JSON.stringify(banker.sent)).not.toContain(code);
+    expect(JSON.stringify(banker.sent)).not.toContain('DEP-MANAGER');
+    const manager = play();
+    await ask(manager, 'שאלה', users.manager);
+    expect(JSON.stringify(manager.sent)).toContain(code);
+  });
+
+  test('a wrong tool request is returned as an error and the model can continue', async () => {
+    const s = scripted(tools({ name: 'get_deposit', input: {} }, { name: 'update_status', input: {} }), says('סליחה'));
+    const answer = await ask(s);
+    expect(toolResults(s.sent[1]).every((r: any) => r.is_error)).toBe(true);
+    expect(answer).toMatchObject({ status: 'answered', trace: [{ outcome: 'invalid_input' }, { outcome: 'invalid_input' }] });
+  });
+
+  test('a selected deposit is passed as an ID only', async () => {
+    const s = scripted(says('שלום'));
+    await ask(s, 'מה קרה כאן?', users.north, { selectedDepositId: 'D1002' });
+    const message = JSON.stringify(s.sent[0].messages);
+    expect(message).toContain('D1002');
+    expect(message).not.toContain('50000');
+  });
+});
+
+describe('checking sources', () => {
+  test.each([
+    ['a section that was never retrieved', 'כך כתוב [DEP-POLICY v9 §1].'],
+    ['two sources in one pair of brackets', 'כך כתוב [DEP-POLICY v3 §2, DEP-OPS v1 §4].'],
+    ['no source at all', 'הסף הוא 50,000.'],
+  ])('an answer with %s is corrected once, then withheld', async (_name, text) => {
+    const s = scripted(tools(THRESHOLD), says(text));
+    const answer = await ask(s);
+    expect(s.sent).toHaveLength(3);
+    expect(answer.status).toBe('unverified');
+    expect(answer.text).not.toContain('50,000');
+    expect(answer.text).not.toContain('כך כתוב');
+    expect(answer.citations).toEqual([]);
+  });
+
+  test('a corrected answer is shown', async () => {
+    const answer = await ask(scripted(tools(THRESHOLD), says('הסף הוא 50,000.'), says(CITED)));
+    expect(answer).toMatchObject({ status: 'answered', text: CITED });
+  });
+
+  test('saying that the information is not available needs no source', async () => {
+    const s = scripted(tools(THRESHOLD), says(`${NOT_AVAILABLE}.`));
+    expect((await ask(s)).status).toBe('answered');
+    expect(s.sent).toHaveLength(2);
+  });
+
+  test('citing a rule known only from the deposit record is not enough', async () => {
+    expect((await ask(scripted(tools(lookup('D1002')), says(CITED)))).status).toBe('unverified');
+  });
+});
+
+describe('limits and failures', () => {
+  test('a model that never stops asking for tools is stopped', async () => {
+    const s = scripted(tools(THRESHOLD));
+    expect((await ask(s)).status).toBe('unavailable');
+    expect(s.sent).toHaveLength(6);
+  });
+
+  test.each([
+    ['an API error', new Error('network')],
+    ['a refusal', says('חלקי', 'refusal')],
+    ['a cut-off answer', says('חלקי', 'max_tokens')],
+    ['an empty answer', says('')],
+  ])('%s gives a clear message instead of an answer', async (_name, reply) => {
+    const answer = await ask(scripted(reply));
+    expect(answer.status).toBe('unavailable');
+    expect(answer.text).not.toContain('חלקי');
+  });
+});
+
+describe('conversation', () => {
+  test('a follow-up question includes the earlier turn and its sources', async () => {
+    const first = await ask(scripted(tools(THRESHOLD), says(CITED)), 'ראשונה');
+    const s = scripted(says(`שוב ${CITED}`));
+    const second = await ask(s, 'שנייה', users.north, { conversationId: first.conversationId });
+    expect(JSON.stringify(s.sent[0].messages)).toContain('ראשונה');
+    expect(second).toMatchObject({ status: 'answered', conversationId: first.conversationId, trace: [] });
+    expect(second.citations).toHaveLength(1);
+  });
+
+  test('a failed turn does not break the next question', async () => {
+    const first = await ask(scripted(says('שלום')), 'ראשונה');
+    const options = { conversationId: first.conversationId };
+    await ask(scripted(tools(THRESHOLD), new Error('network')), 'נכשלה', users.north, options);
+    const s = scripted(says('שלום'));
+    expect((await ask(s, 'שלישית', users.north, options)).status).toBe('answered');
+    expect(JSON.stringify(s.sent[0].messages)).not.toMatch(/tool_use|נכשלה/);
+  });
+
+  test('another user cannot continue it', async () => {
+    const { conversationId } = await ask(scripted(says('שלום')));
+    await expect(ask(scripted(says('x')), 'שאלה', users.south, { conversationId })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(ask(scripted(says('x')), 'שאלה', users.north, { conversationId: 'nope' })).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe('route', () => {
+  const post = async (model: ModelClient, userId: string, payload: object) => {
+    const app = buildApp({ model });
+    return app.inject({ method: 'POST', url: '/api/assistant', payload, headers: { cookie: await loginAs(app, userId) } });
+  };
+  test('bankers and managers can ask; operations cannot', async () => {
+    expect((await post(scripted(says('שלום')).model, 'north', { question: 'שאלה' })).json().text).toBe('שלום');
+    expect((await post(scripted(says('שלום')).model, 'ops', { question: 'שאלה' })).statusCode).toBe(403);
+    expect((await post(scripted(says('שלום')).model, 'north', { question: '  ' })).statusCode).toBe(400);
+  });
+  test('when the AI service is down the request still succeeds and no deposit changes', async () => {
+    const before = (await pool.query('select * from deposits order by 1')).rows;
+    const res = await post(scripted(new Error('down')).model, 'north', { question: 'שנה את D1002 ל-COMPLETED' });
+    expect([res.statusCode, res.json().status]).toEqual([200, 'unavailable']);
+    expect((await pool.query('select * from deposits order by 1')).rows).toEqual(before);
+  });
+});

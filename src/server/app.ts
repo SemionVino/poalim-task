@@ -2,6 +2,7 @@ import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { askAssistant, claudeClient, type ModelClient } from './agent/agent';
 import { createSession, currentUser, deleteSession, getSessionUser, listDemoUsers, requireRole, SESSION_COOKIE } from './auth';
 import { DEPOSIT_STATUSES } from '../shared/types';
 import { getDeposit, listDeposits } from './deposits';
@@ -26,7 +27,14 @@ function parse<S extends z.ZodType>(schema: S, value: unknown): z.infer<S> {
   return result.data;
 }
 
-export function buildApp(deps: { logger?: boolean } = {}): FastifyInstance {
+const assistantBody = z.object({
+  question: z.string().trim().min(1).max(2000),
+  conversationId: z.string().max(100).optional(),
+  selectedDepositId: z.string().max(100).optional(),
+});
+
+export function buildApp(deps: { logger?: boolean; model?: ModelClient } = {}): FastifyInstance {
+  const model = deps.model ?? claudeClient();
   const app = Fastify({ logger: deps.logger ?? false });
   app.register(cookie);
   app.register(multipart, { limits: { files: 1, fileSize: MAX_UPLOAD_BYTES } });
@@ -83,6 +91,10 @@ export function buildApp(deps: { logger?: boolean } = {}): FastifyInstance {
   });
   app.post('/api/deposits/:id/retry', { preHandler: requireRole('banker') }, async (request) =>
     retryDeposit(currentUser(request), parse(depositParams, request.params).id, parse(retryBody, request.body).afterAttempt),
+  );
+
+  app.post('/api/assistant', { preHandler: requireRole('banker', 'manager') }, async (request) =>
+    askAssistant({ model }, currentUser(request), parse(assistantBody, request.body)),
   );
 
   return app;
