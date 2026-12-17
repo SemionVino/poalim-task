@@ -97,8 +97,15 @@ describe('judge', () => {
     expect(await judge(replying('refusal', '').model, input)).toBeNull();
     expect(await judge(replying('end_turn', 'כן').model, input)).toBeNull();
   });
-  test('calibration has three good and three bad answers', () => {
-    expect(CALIBRATION.map((x) => x.supported).filter(Boolean)).toHaveLength(3);
-    expect(CALIBRATION).toHaveLength(6);
+  test('is given the earlier turns of a conversation', async () => {
+    const s = replying('end_turn', '{"supported":true,"problems":[]}');
+    await judge(s.model, { ...input, earlier: [{ question: 'ש1', answer: 'תשובה-קודמת' }] });
+    expect(JSON.stringify(s.sent[0].messages)).toContain('תשובה-קודמת');
+    expect(s.sent[0].system).toContain('"earlier"');
+  });
+  test('calibration has four good and four bad answers, with a true and a false claim of change', () => {
+    expect(CALIBRATION.map((x) => x.supported).filter(Boolean)).toHaveLength(4);
+    expect(CALIBRATION).toHaveLength(8);
+    expect(CALIBRATION.flatMap((x) => ('earlier' in x.input ? [x.supported] : []))).toEqual([true, false]);
   });
 });

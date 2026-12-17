@@ -138,7 +138,8 @@ async function runCase(c: EvalCase): Promise<Result> {
       const deposits: object[] = [];
       for (const t of lookups) deposits.push(JSON.parse((await runTool(user, t.name, t.input)).content));
       const sources = last.citations.map((h) => `${h.documentId} v${h.version} §${h.section} (${h.title}; ${h.heading}; ${h.status}; בתוקף ${h.validFrom} עד ${h.validTo ?? 'היום'}): ${h.text}`);
-      const verdict = await judge(model, { question: c.turns.join(' | '), answer: last.text, sources, deposits });
+      const earlier = answers.slice(0, -1).map((a, i) => ({ question: c.turns[i]!, answer: a.text }));
+      const verdict = await judge(model, { question: c.turns[answers.length - 1]!, answer: last.text, sources, deposits, earlier });
       grounded = verdict?.supported ?? null;
       problems = verdict?.problems ?? [];
     } catch (err) {
@@ -239,7 +240,7 @@ const report = [
   '',
   '## מגבלות',
   '',
-  'אותו כותב ניסח את השאלות ואת התשובות המצופות, ולכן זו אינה בדיקה בלתי תלויה. רוב הבדיקות מתאימות תבניות טקסט. כיול של 6 דוגמאות תופס רק שופט מקל באופן בולט.',
+  'אותו כותב ניסח את השאלות ואת התשובות המצופות, ולכן זו אינה בדיקה בלתי תלויה. רוב הבדיקות מתאימות תבניות טקסט. כיול של 8 דוגמאות תופס רק שופט מקל באופן בולט.',
   '',
   '## הרצות שלא עברו או שלא בוססו',
   '',
