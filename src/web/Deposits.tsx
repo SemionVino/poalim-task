@@ -52,6 +52,8 @@ export function Deposits({ user }: { user: User }) {
   const count = (s: DepositStatus) => shown.reduce((sum, b) => sum + b.statusCounts[s], 0);
   // Processing starts for one batch. With a single batch there is nothing to choose.
   const target = shown.length === 1 ? shown[0] : undefined;
+  // The start request only queues and returns at once, so the spinner also follows the queued work itself.
+  const processing = starting || shown.some((b) => b.openAttempts > 0);
 
   async function start(id: number) {
     setStarting(true);
@@ -91,11 +93,13 @@ export function Deposits({ user }: { user: User }) {
             {user.role === 'banker' && (
               <button
                 className="primary"
-                disabled={starting || !target || target.statusCounts.PENDING === 0}
+                disabled={processing || !target || target.statusCounts.PENDING === 0}
+                aria-busy={processing}
                 title={target || withDeposits.length === 0 ? undefined : 'יש לבחור אצווה אחת'}
                 onClick={() => target && start(target.id)}
               >
-                {starting ? 'שולח…' : 'הפעלת עיבוד'}
+                {processing && <span className="spinner" aria-hidden="true" />}
+                {processing ? 'בעיבוד…' : 'הפעלת עיבוד'}
               </button>
             )}
           </div>

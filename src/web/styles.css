@@ -35,6 +35,10 @@ button:disabled { cursor: default; opacity: 0.5; }
 input, select { background: var(--card); border: 1px solid #a9b4bf; border-radius: 6px; padding: 6px 10px; }
 .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .primary:hover:not(:disabled) { background: var(--accent-dark); }
+button[aria-busy='true']:disabled { opacity: 0.85; cursor: progress; }
+.spinner { display: inline-block; width: 0.9em; height: 0.9em; margin-inline-end: 8px; vertical-align: -0.1em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 .quiet { background: none; border-color: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; }
 
