@@ -59,6 +59,10 @@ describe('processing', () => {
     const waiting: DepositListItem[] = (await get('north', '/api/deposits')).json();
     expect(waiting.every((d) => d.status === 'PENDING' && d.queued)).toBe(true);
     expect((await post('north', `/api/batches/${batch.id}/start`)).json().queued).toBe(0);
+    const openAttempts = async (userId: string) => (await get(userId, '/api/batches')).json()[0].openAttempts;
+    expect([await openAttempts('north'), await openAttempts('south')]).toEqual([4, 0]);
+    await drainQueue();
+    expect(await openAttempts('north')).toBe(0);
   });
 
   test.each(['manager', 'ops'])('%s cannot start or retry', async (userId) => {

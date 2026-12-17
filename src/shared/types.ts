@@ -32,6 +32,8 @@ export interface BatchSummary {
   createdAt: string;
   counts: Record<RowOutcome, number>;
   statusCounts: Record<DepositStatus, number>;
+  /** Attempts that are waiting or running. The screen refreshes itself while this is above zero. */
+  openAttempts: number;
 }
 
 export interface PolicyRef {
@@ -106,7 +108,8 @@ export interface ToolTrace {
 }
 
 export interface AssistantAnswer {
-  conversationId: string;
+  /** Null when no turn has succeeded yet, so there is nothing to continue. */
+  conversationId: string | null;
   status: 'answered' | 'unverified' | 'unavailable';
   text: string;
   citations: PolicyHit[];

@@ -82,7 +82,13 @@ export async function askAssistant(
   const trace: ToolTrace[] = [];
   const stop = (status: 'unverified' | 'unavailable', why: string): AssistantAnswer => {
     console.error(`Assistant ${status}: ${why}`, JSON.stringify(trace.map((t) => [t.name, t.outcome])));
-    return { conversationId, status, text: status === 'unverified' ? UNVERIFIED : UNAVAILABLE, citations: [], trace };
+    return {
+      conversationId: input.conversationId ?? null,
+      status,
+      text: status === 'unverified' ? UNVERIFIED : UNAVAILABLE,
+      citations: [],
+      trace,
+    };
   };
 
   const selected = input.selectedDepositId ? `\n\n(ההפקדה שנבחרה במסך: ${input.selectedDepositId})` : '';

@@ -120,7 +120,9 @@ async function queryBatches(user: User, batchId: number | null): Promise<BatchSu
          (select r.outcome, count(*)::int as n from batch_rows r where r.batch_id = b.id and ${VISIBLE_ROW} group by 1) c) as counts,
        (select coalesce(jsonb_object_agg(status, n), '{}') from
          (select d.status, count(*)::int as n from deposits d
-          where d.batch_id = b.id and d.branch_id = any($2::text[]) group by 1) s) as status_counts
+          where d.batch_id = b.id and d.branch_id = any($2::text[]) group by 1) s) as status_counts,
+       (select count(*)::int from processing_attempts a join deposits d using (deposit_id)
+        where d.batch_id = b.id and d.branch_id = any($2::text[]) and a.state <> 'DONE') as open_attempts
      from batches b
      where ($3::bigint is null or b.id = $3)
        and ($1 = 'ops' or exists (select 1 from batch_rows r where r.batch_id = b.id and ${VISIBLE_ROW}))
@@ -135,6 +137,7 @@ async function queryBatches(user: User, batchId: number | null): Promise<BatchSu
     createdAt: b.created_at.toISOString(),
     counts: complete(ROW_OUTCOMES, b.counts),
     statusCounts: complete(DEPOSIT_STATUSES, b.status_counts),
+    openAttempts: b.open_attempts,
   }));
 }
 

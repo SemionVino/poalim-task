@@ -157,7 +157,7 @@ describe('conversation', () => {
   test('a follow-up question includes the earlier turn and its sources', async () => {
     const first = await ask(scripted(tools(THRESHOLD), says(CITED)), 'ראשונה');
     const s = scripted(says(`שוב ${CITED}`));
-    const second = await ask(s, 'שנייה', users.north, { conversationId: first.conversationId });
+    const second = await ask(s, 'שנייה', users.north, { conversationId: first.conversationId! });
     expect(JSON.stringify(s.sent[0].messages)).toContain('ראשונה');
     expect(second).toMatchObject({ status: 'answered', conversationId: first.conversationId, trace: [] });
     expect(second.citations).toHaveLength(1);
@@ -165,11 +165,15 @@ describe('conversation', () => {
 
   test('a failed turn does not break the next question', async () => {
     const first = await ask(scripted(says('שלום')), 'ראשונה');
-    const options = { conversationId: first.conversationId };
+    const options = { conversationId: first.conversationId! };
     await ask(scripted(tools(THRESHOLD), new Error('network')), 'נכשלה', users.north, options);
     const s = scripted(says('שלום'));
     expect((await ask(s, 'שלישית', users.north, options)).status).toBe('answered');
     expect(JSON.stringify(s.sent[0].messages)).not.toMatch(/tool_use|נכשלה/);
+  });
+
+  test('when the first question fails there is no conversation to continue', async () => {
+    expect((await ask(scripted(new Error('network')))).conversationId).toBeNull();
   });
 
   test('another user cannot continue it', async () => {
