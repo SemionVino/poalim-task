@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DepositDetails, User } from '../shared/types';
 import { api, errorText } from './api';
 import { day, moment, money, refText, STATUS, StatusBadge } from './labels';
@@ -46,6 +46,13 @@ export function DepositPanel({ id, user, refresh, onChange, onClose }: Props) {
     };
   }, [id, refresh]);
 
+  // The card can open below the fold. Once its content is in, bring as much of it into view as fits.
+  const card = useRef<HTMLElement>(null);
+  const loaded = deposit !== null;
+  useEffect(() => {
+    if (loaded) card.current?.scrollIntoView({ block: 'nearest' });
+  }, [loaded]);
+
   async function retry(afterAttempt: number) {
     setBusy(true);
     setRetryError('');
@@ -61,7 +68,7 @@ export function DepositPanel({ id, user, refresh, onChange, onClose }: Props) {
 
   const canRetry = deposit?.status === 'FAILED' && !deposit.queued && user.role === 'banker';
   return (
-    <section className="card" aria-label={`פרטי הפקדה ${id}`}>
+    <section ref={card} className="card" aria-label={`פרטי הפקדה ${id}`}>
       <div className="bar">
         <h2>הפקדה <bdi>{id}</bdi></h2>
         {deposit && <StatusBadge status={deposit.status} queued={deposit.queued} />}

@@ -94,6 +94,8 @@ th.num, td.num { text-align: end; font-variant-numeric: tabular-nums; }
 .pick tbody tr { cursor: pointer; }
 .pick tbody tr:hover { background: #f6f8fa; }
 .pick tbody tr[aria-selected='true'] { background: var(--soft); }
+.pick tbody tr.detail { cursor: default; background: none; }
+.pick tr.detail > td { white-space: normal; padding: 8px 0 12px; }
 
 /* Status colors. The text always says the same thing as the color. */
 .badges { display: inline-flex; gap: 6px; }

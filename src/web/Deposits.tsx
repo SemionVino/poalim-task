@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { DEPOSIT_STATUSES, type BatchSummary, type DepositListItem, type DepositStatus, type User } from '../shared/types';
 import { api, errorText } from './api';
 import { Assistant } from './Assistant';
@@ -78,6 +78,12 @@ export function Deposits({ user }: { user: User }) {
     reload();
   };
 
+  const panel = selectedId && (
+    <DepositPanel key={selectedId} id={selectedId} user={user} refresh={refresh} onChange={retried} onClose={() => setSelectedId(undefined)} />
+  );
+  // A filter or a retry can drop the open deposit from the list. Its card then stays open below the table.
+  const inList = deposits.some((d) => d.depositId === selectedId);
+
   return (
     <div className="workspace">
       <div className="work">
@@ -125,14 +131,19 @@ export function Deposits({ user }: { user: User }) {
               </thead>
               <tbody>
                 {deposits.map((d) => (
-                  <tr key={d.depositId} aria-selected={d.depositId === selectedId} onClick={() => setSelectedId(d.depositId)}>
-                    <td><button className="link"><bdi>{d.depositId}</bdi></button></td>
-                    <td><bdi>{d.customerId}</bdi></td>
-                    <td><bdi>{d.branchId}</bdi></td>
-                    <td className="num"><bdi>{money(d.amount)} {d.currency}</bdi></td>
-                    <td><bdi>{day(d.receivedDate)}</bdi></td>
-                    <td><StatusBadge status={d.status} queued={d.queued} /></td>
-                  </tr>
+                  <Fragment key={d.depositId}>
+                    <tr aria-selected={d.depositId === selectedId} onClick={() => setSelectedId(d.depositId)}>
+                      <td><button className="link"><bdi>{d.depositId}</bdi></button></td>
+                      <td><bdi>{d.customerId}</bdi></td>
+                      <td><bdi>{d.branchId}</bdi></td>
+                      <td className="num"><bdi>{money(d.amount)} {d.currency}</bdi></td>
+                      <td><bdi>{day(d.receivedDate)}</bdi></td>
+                      <td><StatusBadge status={d.status} queued={d.queued} /></td>
+                    </tr>
+                    {d.depositId === selectedId && (
+                      <tr className="detail"><td colSpan={6}>{panel}</td></tr>
+                    )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -146,9 +157,7 @@ export function Deposits({ user }: { user: User }) {
           )}
         </section>
 
-        {selectedId && (
-          <DepositPanel key={selectedId} id={selectedId} user={user} refresh={refresh} onChange={retried} onClose={() => setSelectedId(undefined)} />
-        )}
+        {!inList && panel}
       </div>
       <Assistant selectedId={selectedId} />
     </div>
